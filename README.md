@@ -41,7 +41,7 @@ This moves the official binary in `~/.laravel/bin` to `laravel.official` and poi
 curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh | sh -s -- --restore-laravel
 ```
 
-rsail-cli never updates itself, but tells you when there's a new version. When the upstream CLI publishes a release it tells you too, and once that's merged into this repository, running the install command again picks it up. Running Laravel's own installer (`curl -fsSL https://laravel.com/install.sh | sh`) replaces `laravel` with the official CLI again.
+rsail-cli offers to update itself when there's a new version, and never does without asking. When the upstream CLI publishes a release it tells you too, and once that's merged into this repository, running the install command again picks it up. Running Laravel's own installer (`curl -fsSL https://laravel.com/install.sh | sh`) replaces `laravel` with the official CLI again.
 
 ## The menu
 
@@ -89,7 +89,7 @@ Both agent mode and upstream release notices work across PHP, Rust, and Go.
 
 When a coding agent runs `rsail new`, the CLI detects the agent's environment, skips all interactive prompts, writes installation progress to a log file, and prints a single line of JSON reporting whether the installation succeeded and where the application was created. If the installation fails, that JSON includes the error message, the log file path, and the tail of the log. Because agent mode asks no questions, pass `--php`, `--rust`, or `--go` alongside the application name.
 
-`rsail new` and the menu check GitHub once a day for a newer rsail and a newer Laravel CLI release, and tell you when there's one. A copy built from a clone only checks for the Laravel CLI. Nothing updates itself; see [Installing](#installing).
+`rsail new` and the menu check GitHub once a day for a newer rsail and a newer Laravel CLI release, and tell you when there's one. For a newer rsail, the CLI offers to update itself, which rebuilds it on your machine, and then carries on with your command. It asks about each version once. A copy built from a clone only checks for the Laravel CLI; see [Installing](#installing).
 
 ## Running application commands
 

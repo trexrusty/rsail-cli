@@ -1,5 +1,5 @@
 //! The notices that a newer rsail-cli is on GitHub, or that the upstream Laravel CLI has a newer
-//! release, which is ported from laravel/installer. Both only say so; nothing updates itself.
+//! release, which is ported from laravel/installer. In a terminal, the first offers to update.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -28,24 +28,77 @@ const COMMIT: Option<&str> = option_env!("RSAIL_COMMIT");
 /// Where rsail-cli is developed. It has no releases, so a new version is a new commit on `main`.
 const RSAIL_REPOSITORY: &str = "https://github.com/trexrusty/rsail-cli";
 
-/// Say when a newer rsail-cli or a newer upstream CLI is available, once per run.
+/// The script behind [`INSTALL`], without the question it asks. It's downloaded whole first, since a
+/// failed download piped to `sh` would look like a successful update.
+const UPDATE: &str = "script=$(curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh) && \
+                      printf '%s\\n' \"$script\" | sh -s -- --yes";
+
+/// Set in the rsail that starts after an update, so one that changed nothing doesn't ask again.
+const UPDATED: &str = "RSAIL_UPDATED";
+
+/// Say when a newer rsail-cli or a newer upstream CLI is available, once per run. In a terminal,
+/// offer to update rsail-cli and start the command again.
 pub fn check(interactive: bool) -> Result<()> {
     static CHECKED: std::sync::Once = std::sync::Once::new();
     let mut result = Ok(());
     CHECKED.call_once(|| {
-        check_rsail();
-        result = check_upstream(interactive);
+        result = check_rsail(interactive).and_then(|()| check_upstream(interactive));
     });
     result
 }
 
-fn check_rsail() {
+fn check_rsail(interactive: bool) -> Result<()> {
     let Some(current) = COMMIT.filter(|commit| !commit.is_empty()) else {
-        return;
+        return Ok(());
     };
-    if latest_commit(current).is_some_and(|latest| latest != current) {
-        style::warn(format!("A new version of rsail is out. Update with `{INSTALL}`"));
+    if std::env::var_os(UPDATED).is_some() {
+        return Ok(());
     }
+    let Some(latest) = latest_commit(current).filter(|latest| latest != current) else {
+        return Ok(());
+    };
+
+    // Ask about each version once, and after that only say it's there.
+    let declined = cache_path("rsail-declined-update");
+    let is_declined = declined
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .is_some_and(|commit| commit.trim() == latest);
+    // The install script needs a Unix shell.
+    if !interactive || is_declined || !cfg!(unix) {
+        style::warn(format!("A new version of rsail is out. Update with `{INSTALL}`"));
+        return Ok(());
+    }
+    style::warn(
+        "A new version of rsail is out. Updating rebuilds rsail on your computer, which can take a few minutes.",
+    );
+    if !prompt::confirm("Would you like to update rsail now?", true)? {
+        if let Some(path) = declined {
+            save(&path, &latest);
+        }
+        style::info(format!("You can update later with `{INSTALL}`"));
+        return Ok(());
+    }
+    update_rsail()
+}
+
+/// Run the install script in the terminal, then start this command again in the new version.
+fn update_rsail() -> Result<()> {
+    // Found first, because the path of a running program changes when its file is replaced.
+    let program = std::env::current_exe().context("couldn't find rsail")?;
+    style::close();
+    let is_updated = Command::new("sh")
+        .args(["-c", UPDATE])
+        .status()
+        .is_ok_and(|status| status.success());
+    if !is_updated {
+        style::warn("rsail couldn't be updated, so this is still the version you had.");
+        return Ok(());
+    }
+
+    let mut command = Command::new(program);
+    command.args(std::env::args_os().skip(1)).env(UPDATED, "1");
+    run::replace_with(command, "rsail was updated, but couldn't start again").map(drop)
 }
 
 /// The newest commit on `main`, checked at most once a day. `None` when GitHub can't be reached.
