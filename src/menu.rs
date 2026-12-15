@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use anyhow::{Result, bail};
 
 use crate::project::Project;
-use crate::{prompt, run, style};
+use crate::{prompt, run, style, update};
 
 /// What a row of the menu does.
 #[derive(Clone, PartialEq, Eq)]
@@ -58,6 +58,7 @@ const DOCKER_MENU: [Row; 6] = [
 pub fn open() -> Result<Option<Vec<OsString>>> {
     let project = Project::find(&std::env::current_dir()?).ok();
     style::intro(&title(project.as_ref()), true);
+    update::check(true)?;
 
     let rows = rows(project.as_ref());
     loop {

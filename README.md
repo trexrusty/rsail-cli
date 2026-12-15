@@ -2,6 +2,14 @@
 
 **rsail-cli is an unofficial fork of the [Laravel CLI](https://github.com/laravel/cli).** It keeps everything the upstream CLI does (creating PHP, Rust, and Go applications and running their commands) and adds [`rsail docker`](#docker-services): Sail-style local services for Laravel for Rust applications, and [`rsail postbox`](#catching-resend-email): a local inbox for email sent through Resend.
 
+Install it with one command on macOS or Linux, then run `rsail`:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh | sh
+```
+
+You need [Rust](https://rustup.rs) and a C compiler, since it's built on your machine. See [Installing](#installing) for updates and options.
+
 > [!NOTE]
 > rsail-cli is not affiliated with, endorsed by, or sponsored by Laravel Holdings Inc. "Laravel" is a trademark of Laravel Holdings Inc., used here only to say what this project is forked from and which applications it works with. For the official CLI, see [laravel/cli](https://github.com/laravel/cli) and the [Laravel documentation](https://laravel.com/docs).
 
@@ -33,7 +41,7 @@ This moves the official binary in `~/.laravel/bin` to `laravel.official` and poi
 curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh | sh -s -- --restore-laravel
 ```
 
-rsail-cli never updates itself. When the upstream CLI publishes a release, `rsail new` tells you, and once it's merged into this repository, running the install command again picks it up. Running Laravel's own installer (`curl -fsSL https://laravel.com/install.sh | sh`) replaces `laravel` with the official CLI again.
+rsail-cli never updates itself, but tells you when there's a new version. When the upstream CLI publishes a release it tells you too, and once that's merged into this repository, running the install command again picks it up. Running Laravel's own installer (`curl -fsSL https://laravel.com/install.sh | sh`) replaces `laravel` with the official CLI again.
 
 ## The menu
 
@@ -81,7 +89,7 @@ Both agent mode and upstream release notices work across PHP, Rust, and Go.
 
 When a coding agent runs `rsail new`, the CLI detects the agent's environment, skips all interactive prompts, writes installation progress to a log file, and prints a single line of JSON reporting whether the installation succeeded and where the application was created. If the installation fails, that JSON includes the error message, the log file path, and the tail of the log. Because agent mode asks no questions, pass `--php`, `--rust`, or `--go` alongside the application name.
 
-When you run `rsail new`, the CLI checks once a day whether the upstream Laravel CLI has a newer release on GitHub, and tells you if it does. It never updates itself; see [Installing](#installing).
+`rsail new` and the menu check GitHub once a day for a newer rsail and a newer Laravel CLI release, and tell you when there's one. A copy built from a clone only checks for the Laravel CLI. Nothing updates itself; see [Installing](#installing).
 
 ## Running application commands
 

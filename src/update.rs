@@ -1,7 +1,7 @@
-//! The notice `rsail new` shows when the upstream Laravel CLI publishes a newer release, ported from
-//! laravel/installer. rsail-cli is a fork, so it only reports the release; merging it is up to you.
+//! The notices that a newer rsail-cli is on GitHub, or that the upstream Laravel CLI has a newer
+//! release, which is ported from laravel/installer. Both only say so; nothing updates itself.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
@@ -21,8 +21,74 @@ const INSTALL: &str = "curl -fsSL https://raw.githubusercontent.com/trexrusty/rs
 /// Set while `rsail new` reruns itself after updating, so a failed update doesn't loop.
 const ATTEMPTED: &str = "LARAVEL_CLI_UPDATE_ATTEMPTED";
 
-/// Warn when a newer CLI is available and, in a terminal, offer to update and rerun the command.
+/// The commit of `main` this was built from, which `install.sh` sets when it downloads one. A build
+/// of a checkout has none, since it can hold changes that `main` doesn't.
+const COMMIT: Option<&str> = option_env!("RSAIL_COMMIT");
+
+/// Where rsail-cli is developed. It has no releases, so a new version is a new commit on `main`.
+const RSAIL_REPOSITORY: &str = "https://github.com/trexrusty/rsail-cli";
+
+/// Say when a newer rsail-cli or a newer upstream CLI is available, once per run.
 pub fn check(interactive: bool) -> Result<()> {
+    static CHECKED: std::sync::Once = std::sync::Once::new();
+    let mut result = Ok(());
+    CHECKED.call_once(|| {
+        check_rsail();
+        result = check_upstream(interactive);
+    });
+    result
+}
+
+fn check_rsail() {
+    let Some(current) = COMMIT.filter(|commit| !commit.is_empty()) else {
+        return;
+    };
+    if latest_commit(current).is_some_and(|latest| latest != current) {
+        style::warn(format!("A new version of rsail is out. Update with `{INSTALL}`"));
+    }
+}
+
+/// The newest commit on `main`, checked at most once a day. `None` when GitHub can't be reached.
+fn latest_commit(current: &str) -> Option<String> {
+    let cache = cache_path("rsail-latest-commit")?;
+    if is_fresh(&cache)
+        && let Some(latest) = std::fs::read_to_string(&cache)
+            .ok()
+            .and_then(|contents| cached_commit(&contents, current))
+    {
+        return Some(latest);
+    }
+
+    let output = Command::new("curl")
+        .args(["-fsS", "--max-time", "3"])
+        .arg(format!("{RSAIL_REPOSITORY}.git/info/refs?service=git-upload-pack"))
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let latest = main_commit(&String::from_utf8_lossy(&output.stdout))?;
+    save(&cache, &format!("{current} {latest}"));
+    Some(latest)
+}
+
+/// The latest commit in the cache, which holds the commit that was installed and the latest one.
+/// One from before an update is out of date, however new it is.
+fn cached_commit(contents: &str, current: &str) -> Option<String> {
+    let (installed, latest) = contents.trim().split_once(' ')?;
+    (installed == current).then(|| latest.to_owned())
+}
+
+/// The commit `main` is on, from the list of refs Git servers send before a fetch. Each line is a
+/// four-digit length, a commit, and a ref.
+fn main_commit(refs: &str) -> Option<String> {
+    refs.lines()
+        .find_map(|line| line.strip_suffix(" refs/heads/main"))
+        .and_then(|line| line.get(4..))
+        .filter(|commit| commit.len() == 40 && commit.chars().all(|character| character.is_ascii_hexdigit()))
+        .map(str::to_owned)
+}
+
+/// Say when the upstream CLI has a newer release than the one this is based on.
+fn check_upstream(interactive: bool) -> Result<()> {
     let current = env!("CARGO_PKG_VERSION");
     let Some(latest) = latest_version() else {
         return Ok(());
@@ -38,16 +104,13 @@ pub fn check(interactive: bool) -> Result<()> {
         ));
         return Ok(());
     }
-    style::warn(format!(
-        "The upstream Laravel CLI has a new release: rsail-cli is based on version {current}, the latest is \
-         {latest}."
-    ));
     if CUSTOM_BUILD {
-        style::warn(format!(
-            "The official installer would replace rsail-cli. Once {latest} is merged into it, update with `{INSTALL}`"
+        style::info(format!(
+            "Laravel CLI {latest} is out. This rsail is based on {current}, and a later rsail will include it."
         ));
         return Ok(());
     }
+    style::warn(format!("Version {latest} is available; this is {current}."));
     if !interactive || !prompt::confirm("Would you like to update now?", true)? {
         return Ok(());
     }
@@ -104,16 +167,11 @@ fn install() -> Result<()> {
 /// The latest release's version, checked at most once a day. `None` when GitHub can't be reached
 /// and no earlier answer is cached.
 fn latest_version() -> Option<String> {
-    let cache = cache_path()?;
+    let cache = cache_path("latest-version")?;
     let cached = std::fs::read_to_string(&cache)
         .ok()
         .map(|version| version.trim().to_owned());
-    let fresh = std::fs::metadata(&cache)
-        .and_then(|metadata| metadata.modified())
-        .is_ok_and(|modified| {
-            SystemTime::now().duration_since(modified).unwrap_or_default() < Duration::from_secs(24 * 60 * 60)
-        });
-    if fresh {
+    if is_fresh(&cache) {
         return cached;
     }
 
@@ -124,10 +182,7 @@ fn latest_version() -> Option<String> {
         .filter(|version| !version.is_empty());
     match fetched {
         Some(version) => {
-            if let Some(parent) = cache.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::write(&cache, &version);
+            save(&cache, &version);
             Some(version)
         }
         None => cached,
@@ -168,8 +223,24 @@ pub fn latest_release(repository: &str, max_time: u32) -> Result<Option<String>>
     anyhow::bail!("couldn't find `{repository}` (HTTP {status})")
 }
 
-fn cache_path() -> Option<PathBuf> {
-    Some(std::env::home_dir()?.join(".laravel/latest-version"))
+fn cache_path(name: &str) -> Option<PathBuf> {
+    Some(std::env::home_dir()?.join(".laravel").join(name))
+}
+
+/// Whether a cache was written in the last day.
+fn is_fresh(cache: &Path) -> bool {
+    std::fs::metadata(cache)
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| {
+            SystemTime::now().duration_since(modified).unwrap_or_default() < Duration::from_secs(24 * 60 * 60)
+        })
+}
+
+fn save(cache: &Path, contents: &str) {
+    if let Some(parent) = cache.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(cache, contents);
 }
 
 /// A version's numbers for comparison, ignoring any prerelease suffix.
@@ -181,4 +252,27 @@ fn version(version: &str) -> Vec<u64> {
         .split('.')
         .map(|part| part.parse().unwrap_or(0))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_commit_main_is_on() {
+        let (head, main) = ("a".repeat(40), "b".repeat(40));
+        let refs = format!(
+            "001e# service=git-upload-pack\n0000015a{head} HEAD\0multi_ack\n003f{head} refs/heads/mainline\n\
+             003d{main} refs/heads/main\n0000"
+        );
+        assert_eq!(main_commit(&refs), Some(main));
+        assert_eq!(main_commit("<html>not a Git server</html>"), None);
+    }
+
+    #[test]
+    fn forgets_the_latest_commit_after_an_update() {
+        assert_eq!(cached_commit("old new\n", "old").as_deref(), Some("new"));
+        assert_eq!(cached_commit("old new", "new"), None);
+        assert_eq!(cached_commit("", "new"), None);
+    }
 }

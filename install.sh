@@ -155,7 +155,12 @@ download() {
     has curl || fail "curl is needed to download rsail."
     has tar || fail "tar is needed to unpack rsail."
     mkdir "$work/source"
-    curl -fsSL "$repository/archive/refs/heads/main.tar.gz" -o "$work/source.tar.gz" ||
+    # rsail compares the commit it was built from with the latest, to say when there's a new one.
+    RSAIL_COMMIT=$(curl -fsSL "$repository.git/info/refs?service=git-upload-pack" | tr -d '\000' |
+        sed -n 's/^....\([0-9a-f]\{40\}\) refs\/heads\/main$/\1/p')
+    [ -n "$RSAIL_COMMIT" ] || fail "Couldn't find the latest rsail at $repository"
+    export RSAIL_COMMIT
+    curl -fsSL "$repository/archive/$RSAIL_COMMIT.tar.gz" -o "$work/source.tar.gz" ||
         fail "Couldn't download rsail from $repository"
     tar -xzf "$work/source.tar.gz" -C "$work/source" --strip-components 1
 }
