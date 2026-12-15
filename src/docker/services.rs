@@ -396,7 +396,7 @@ pub const ALL: &[Service] = &[
         category: Category::Mail,
         url: Some("http://localhost:8026"),
         compose: r#"  postbox:
-    image: ghcr.io/trexrusty/postbox:0.1.1
+    image: ghcr.io/trexrusty/postbox:latest
     ports:
       - "127.0.0.1:${FORWARD_POSTBOX_PORT:-8026}:8026"
     volumes:

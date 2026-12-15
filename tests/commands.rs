@@ -1172,8 +1172,55 @@ fn docker_sets_up_postbox_as_a_program_or_a_container() {
     assert_eq!(result["start_commands"], serde_json::json!(["rsail docker up -d"]));
     let compose = fs::read_to_string(path("compose.yaml")).unwrap();
     assert!(compose.contains("# laravel-docker-services: postbox\n"), "{compose}");
-    assert!(compose.contains("image: ghcr.io/trexrusty/postbox:"), "{compose}");
+    assert!(compose.contains("image: ghcr.io/trexrusty/postbox:latest"), "{compose}");
     assert!(compose.contains("\nvolumes:\n  postbox-data:\n"), "{compose}");
+}
+
+#[cfg(unix)]
+#[test]
+fn docker_up_updates_postbox_first_and_starts_without_a_connection() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = TempDir::new().unwrap();
+    let path = |file: &str| root.path().join(file);
+    // A fake Docker that records its arguments, and can't download anything...
+    let docker = path("bin/docker");
+    write(
+        &docker,
+        "#!/bin/sh\necho \"$*\" >> calls\ncase \"$*\" in *pull*--quiet*) exit 1;; esac\n",
+    );
+    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |args: &[&str]| {
+        let _ = fs::remove_file(path("calls"));
+        let output = with_postbox_in(root.path(), &path("bin"))
+            .env("PATH", format!("{}:/usr/bin:/bin", path("bin").display()))
+            .arg("docker")
+            .args(args)
+            .output()
+            .unwrap();
+        let output = successful(output);
+
+        (
+            fs::read_to_string(path("calls")).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+
+    write(
+        &path("compose.yaml"),
+        "services:\n  postbox:\n    image: ghcr.io/trexrusty/postbox:latest\n",
+    );
+    let (calls, warning) = run(&["up", "-d"]);
+    assert_eq!(calls, "compose pull --quiet postbox\ncompose up -d\n");
+    assert!(warning.contains("uses the one you have"), "{warning}");
+    assert_eq!(run(&["up", "--pull", "never"]).0, "compose up --pull never\n");
+    assert_eq!(run(&["ps"]).0, "compose ps\n");
+
+    write(
+        &path("compose.yaml"),
+        "services:\n  redis:\n    image: redis:8-alpine\n",
+    );
+    assert_eq!(run(&["up", "-d"]).0, "compose up -d\n");
 }
 
 #[test]

@@ -343,6 +343,7 @@ fn execute(ctx: &Ctx, command: Cmd) -> Result<ExitCode> {
         Cmd::List => list(ctx),
         Cmd::Status => status(ctx)?,
         Cmd::Compose(args) => {
+            update_postbox(ctx, &args);
             let mut command = Command::new("docker");
             command.arg("compose").args(args).current_dir(&ctx.root);
             return run::replace_with(command, "couldn't run `docker compose`; is Docker installed?");
@@ -356,6 +357,27 @@ fn execute(ctx: &Ctx, command: Cmd) -> Result<ExitCode> {
         println!("{}", serde_json::to_string_pretty(&out)?);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Download the newest Postbox before `rsail docker up`, since Docker keeps using the copy it has.
+/// Postbox still starts from that copy when there's no connection, which `pull_policy: always` in
+/// `compose.yaml` would prevent.
+fn update_postbox(ctx: &Ctx, args: &[OsString]) {
+    let is_starting = args.first().is_some_and(|arg| arg == "up")
+        && !args.iter().any(|arg| arg.to_string_lossy().starts_with("--pull"));
+    let has_postbox =
+        || fs::read_to_string(ctx.compose()).is_ok_and(|file| file.contains("ghcr.io/trexrusty/postbox:latest"));
+    if !is_starting || !has_postbox() {
+        return;
+    }
+
+    let pulled = Command::new("docker")
+        .args(["compose", "pull", "--quiet", POSTBOX])
+        .current_dir(&ctx.root)
+        .output();
+    if pulled.is_ok_and(|output| !output.status.success()) {
+        eprintln!("Couldn't check for a newer Postbox, so this uses the one you have.");
+    }
 }
 
 /// What `rsail new` should do about Docker services.
