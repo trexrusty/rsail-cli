@@ -218,15 +218,20 @@ fn exit_code(output: &Output) -> u8 {
 
 /// Replace this process with `command` on Unix, preserving terminal and signal handling. Windows
 /// waits for it instead.
-pub fn replace(mut command: Command) -> Result<ExitCode> {
+pub fn replace(command: Command) -> Result<ExitCode> {
+    replace_with(command, "couldn't start the application command")
+}
+
+/// [`replace`], with `failure` as the error when `command` can't start.
+pub fn replace_with(mut command: Command, failure: &'static str) -> Result<ExitCode> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        Err(command.exec()).context("couldn't start the application command")
+        Err(command.exec()).context(failure)
     }
     #[cfg(not(unix))]
     {
-        let status = command.status().context("couldn't start the application command")?;
+        let status = command.status().context(failure)?;
         Ok(ExitCode::from(
             status.code().and_then(|code| u8::try_from(code).ok()).unwrap_or(1),
         ))

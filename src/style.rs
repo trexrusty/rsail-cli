@@ -491,7 +491,10 @@ pub fn summary(label: &str, rows: &[(&str, String)], footer: &str) {
     if !styled() {
         line(format_args!("{label}"));
         for (key, value) in rows {
-            line(format_args!("{}{value}", pad(key, key_width)));
+            for (index, text) in value.lines().enumerate() {
+                let key = if index == 0 { *key } else { "" };
+                line(format_args!("{}{text}", pad(key, key_width)));
+            }
         }
         return;
     }
@@ -623,6 +626,19 @@ fn row(text: &str) -> String {
         rail(),
         pad(text, box_width() - 1),
         Tone::Rail.paint("│", Colors::stderr())
+    )
+}
+
+/// A highlighted option with its hint at the right of the row, or without it when it doesn't fit.
+fn with_hint(option: String, hint: &str) -> String {
+    let room = (box_width() - 1).saturating_sub(text_width(&option) + 2);
+    if hint.is_empty() || text_width(hint) > room {
+        return option;
+    }
+    format!(
+        "{option}{}{}",
+        " ".repeat(room - text_width(hint)),
+        Tone::Muted.paint(hint, Colors::stderr())
     )
 }
 
@@ -762,21 +778,37 @@ impl cliclack::Theme for Theme {
             ThemeState::Submit | ThemeState::Cancel if !selected => String::new(),
             ThemeState::Submit => row(label),
             ThemeState::Cancel => row(&self.input_style(state).apply_to(label).to_string()),
-            _ if selected => {
-                let option = format!("{}{label}", Tone::Accent.paint("› ● ", colors));
-                let room = (box_width() - 1).saturating_sub(text_width(&option) + 2);
-                let hint = if hint.is_empty() || text_width(hint) > room {
-                    String::new()
-                } else {
-                    format!(
-                        "{}{}",
-                        " ".repeat(room - text_width(hint)),
-                        Tone::Muted.paint(hint, colors)
-                    )
-                };
-                row(&format!("{option}{hint}"))
-            }
+            _ if selected => row(&with_hint(
+                format!("{}{label}", Tone::Accent.paint("› ● ", colors)),
+                hint,
+            )),
             _ => row(&Tone::Muted.paint(format!("  ○ {label}"), colors)),
+        }
+    }
+
+    /// Like a select, with `◼` beside each checked option. Once answered, only the checked ones stay.
+    fn format_multiselect_item(
+        &self,
+        state: &cliclack::ThemeState,
+        selected: bool,
+        active: bool,
+        label: &str,
+        hint: &str,
+    ) -> String {
+        use cliclack::ThemeState;
+
+        let colors = Colors::stderr();
+        let mark = if selected { "◼" } else { "◻" };
+        match state {
+            ThemeState::Submit | ThemeState::Cancel if !selected => String::new(),
+            ThemeState::Submit => row(label),
+            ThemeState::Cancel => row(&self.input_style(state).apply_to(label).to_string()),
+            _ if active => row(&with_hint(
+                format!("{}{label}", Tone::Accent.paint(format!("› {mark} "), colors)),
+                hint,
+            )),
+            _ if selected => row(&format!("  {} {label}", Tone::Accent.paint(mark, colors))),
+            _ => row(&Tone::Muted.paint(format!("  {mark} {label}"), colors)),
         }
     }
 }

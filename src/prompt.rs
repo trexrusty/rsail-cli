@@ -1,4 +1,4 @@
-//! The questions `laravel new` asks, with the framework's prompt theme. Pressing Ctrl+C or Esc
+//! The questions `laravel new` and `laravel docker` ask, with the framework's prompt theme. Pressing Ctrl+C or Esc
 //! cancels the command.
 
 use anyhow::Result;
@@ -33,6 +33,19 @@ pub fn confirm(question: &str, default: bool) -> Result<bool> {
 pub fn select<T: Clone + Eq>(question: &str, options: &[(T, &str, &str)], default: T) -> Result<T> {
     crate::style::before_prompt();
     let mut select = cliclack::select(question).initial_value(default);
+    for (value, label, hint) in options {
+        select = select.item(value.clone(), *label, *hint);
+    }
+    answered(select.interact())
+}
+
+/// Pick any of `options`, each a value, a label, and a hint shown beside it. `defaults` start checked,
+/// and picking none is allowed.
+pub fn multiselect<T: Clone + Eq>(question: &str, options: &[(T, &str, &str)], defaults: &[T]) -> Result<Vec<T>> {
+    crate::style::before_prompt();
+    let mut select = cliclack::multiselect(question)
+        .required(false)
+        .initial_values(defaults.to_vec());
     for (value, label, hint) in options {
         select = select.item(value.clone(), *label, *hint);
     }

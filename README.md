@@ -105,12 +105,45 @@ laravel dev
 
 In a PHP application, `laravel dev` runs `composer run dev`. In a Rust or Go application, it runs `npm run dev`.
 
-Because the CLI reserves `new` and `dev`, along with `--help` and `--version`, prefix an application command with `--` if it shares one of those names:
+Because the CLI reserves `new`, `dev`, and `docker`, along with `--help` and `--version`, prefix an application command with `--` if it shares one of those names:
 
 ```shell
 laravel -- dev
 laravel -- --help
 ```
+
+## Docker services
+
+`laravel docker` sets up Sail-style local services for a Laravel for Rust application. It writes `compose.yaml` and fills in `.env` and `.env.example` to match. Run it from anywhere inside the application:
+
+```shell
+laravel docker install                     # pick services one category at a time
+laravel docker install --db postgres --cache redis --s3 rustfs --mail mailpit -y
+laravel docker add --search meilisearch -y # add to an existing setup
+laravel docker status                      # installed, found in .env, container state
+laravel docker list                        # every service, by category
+laravel docker up -d                       # anything else goes to `docker compose`
+```
+
+| Category | Flag | Services |
+|---|---|---|
+| Database (pick one) | `--db` | `postgres`, `mysql`, `mariadb` |
+| Cache & queues (pick one) | `--cache` | `redis`, `valkey` |
+| S3 storage (pick one) | `--s3` / `--storage` | `rustfs`, `minio` |
+| Search (pick one) | `--search` | `meilisearch`, `typesense` |
+| Mail | `--mail` | `mailpit` |
+| Observability | `--tracing` / `--observability` | `jaeger` |
+| Dev tools | `--tools` | `adminer` (needs a database) |
+
+Every flag also takes `none`, and a unique prefix works, so `--s3 mini` means `minio`. `--with postgres,redis,rustfs` picks from any category in one list. The picker starts from what `.env` already points at.
+
+Before writing `.env` or `.env.example`, the CLI shows every change (old → new) and asks. A live line is replaced, a commented-out one is uncommented, and anything missing is appended under `# Added by the Laravel CLI`. When you pick Redis or Valkey, it asks which of `CACHE_STORE`, `QUEUE_CONNECTION`, and `SESSION_DRIVER` to switch to `redis`. Other flags: `-y` writes the env files without asking, `--no-env` leaves them alone, `--use-redis[=cache,queue,sessions]` switches drivers without asking, `--dry-run` writes nothing, and `--force` lets `install` replace an existing `compose.yaml`. `Cargo.toml` is never edited; the CLI tells you which `laravel-rust` features are missing.
+
+Without a terminal, or with `--json`, the command never prompts: choose services with flags, and pass `-y` to write the env files. `--json` prints exactly one JSON object, and failures are `{"ok": false, "error": "..."}` with exit code 1.
+
+The second line of `compose.yaml` (`# laravel-docker-services: ...`) records what's installed, and `laravel docker add` regenerates the file from it, so hand edits are lost on `add`. Files written by the standalone `rsail` tool (`# rsail-services: ...`) work too.
+
+`laravel new` offers the same setup after creating a Rust application. Pass `--docker` for the suggested services, `--docker=postgres,redis,rustfs` for a list, or `--no-docker` to skip the question. Without a terminal it's skipped unless you pass `--docker`, and the env files are then updated without asking.
 
 ## Development and releases
 

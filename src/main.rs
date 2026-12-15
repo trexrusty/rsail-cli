@@ -1,4 +1,5 @@
 mod agent;
+mod docker;
 mod new;
 mod project;
 mod prompt;
@@ -15,16 +16,19 @@ use anyhow::Result;
 use project::Project;
 use style::{Colors, Tone};
 
-const COMMANDS: [(&str, &str); 3] = [
+const COMMANDS: [(&str, &str); 4] = [
     ("new <NAME>", "Create a Laravel application"),
     ("dev", "Start the application's development processes"),
+    ("docker <COMMAND>", "Set up and run the application's Docker services"),
     ("<COMMAND>", "Run an application console command"),
 ];
 
 const OPTIONS: [(&str, &str); 2] = [("-h, --help", "Print help"), ("-V, --version", "Print version")];
 
-const EXAMPLES: [&str; 5] = [
+const EXAMPLES: [&str; 7] = [
     "laravel new example-app",
+    "laravel docker install",
+    "laravel docker up -d",
     "laravel route:list --json",
     "laravel help route:list",
     "laravel -- dev",
@@ -81,7 +85,7 @@ fn help() -> String {
          {}\n{}\n\n\
          {}\n{examples}\n\n\
          Run application commands from the project directory or any of its subdirectories.\n\
-         Use `--` to run an application command whose name this CLI reserves, such as `dev` or `--help`.",
+         Use `--` to run an application command whose name this CLI reserves, such as `dev`, `docker`, or `--help`.",
         bold("Usage:"),
         Tone::Accent.paint("laravel", colors),
         syntax("<COMMAND> [ARGS]..."),
@@ -93,15 +97,15 @@ fn help() -> String {
     )
 }
 
-/// Parse `laravel new`, printing help or a parser error the way application commands do.
-fn parse_new(args: impl IntoIterator<Item = OsString>) -> Result<new::Options, ExitCode> {
+/// Parse a CLI command such as `laravel new`, printing help or a parser error the way application
+/// commands do.
+fn parse<T: clap::Parser>(name: &str, args: impl IntoIterator<Item = OsString>) -> Result<T, ExitCode> {
     use clap::error::ErrorKind;
-    use clap::{CommandFactory, FromArgMatches};
 
-    let matches = new::Options::command()
+    let matches = T::command()
         .styles(style::styles())
-        .try_get_matches_from(std::iter::once(OsString::from("laravel new")).chain(args));
-    match matches.and_then(|matches| new::Options::from_arg_matches(&matches)) {
+        .try_get_matches_from(std::iter::once(OsString::from(name)).chain(args));
+    match matches.and_then(|matches| T::from_arg_matches(&matches)) {
         Ok(new) => Ok(new),
         Err(error) if matches!(error.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
             let _ = error.print();
@@ -115,7 +119,7 @@ fn parse_new(args: impl IntoIterator<Item = OsString>) -> Result<new::Options, E
 }
 
 /// Clap's error with the framework's headlines: no `error:` prefix, names in backticks, and no tips.
-fn parser_message(error: &clap::Error) -> String {
+pub(crate) fn parser_message(error: &clap::Error) -> String {
     use clap::error::{ContextKind, ContextValue, ErrorKind};
 
     let rendered = error.to_string();
@@ -191,7 +195,7 @@ fn run() -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Some("new") => {
-            let options = match parse_new(args.into_iter().skip(1)) {
+            let options = match parse::<new::Options>("laravel new", args.into_iter().skip(1)) {
                 Ok(options) => options,
                 Err(code) => return Ok(code),
             };
@@ -216,6 +220,7 @@ fn run() -> Result<ExitCode> {
                 Err(error) => Err(error),
             };
         }
+        Some("docker") => return docker::main(args.into_iter().skip(1).collect()),
         _ => {}
     }
 

@@ -861,3 +861,216 @@ fn new_pings_with_language_and_agent_headers_and_ignores_ping_failures() {
             .unwrap(),
     );
 }
+
+/// `laravel docker` with `args` in `directory`, expecting one JSON object on stdout.
+fn docker_json(directory: &Path, args: &[&str]) -> (Option<i32>, serde_json::Value) {
+    let output = laravel(directory)
+        .arg("docker")
+        .args(args)
+        .arg("--json")
+        .output()
+        .unwrap();
+    let json = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+    (output.status.code(), json)
+}
+
+const DOCKER_ENV: &str = "APP_NAME=Example\nDB_CONNECTION=sqlite\n# REDIS_URL=redis://example\nCACHE_STORE=database\n";
+
+#[test]
+fn docker_resolves_flags_prefixes_and_none_and_writes_nothing_on_a_dry_run() {
+    let root = TempDir::new().unwrap();
+    write(&root.path().join(".env"), DOCKER_ENV);
+    let (code, result) = docker_json(
+        root.path(),
+        &[
+            "install",
+            "--db",
+            "post",
+            "--s3",
+            "mini",
+            "--cache",
+            "none",
+            "--with",
+            "mailpit",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(code, Some(0), "{result}");
+    assert_eq!(result["ok"], true);
+    assert_eq!(result["dry_run"], true);
+    assert_eq!(result["compose_written"], false);
+    let ids: Vec<_> = result["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].clone())
+        .collect();
+    assert_eq!(ids, ["postgres", "minio", "mailpit"]);
+    assert_eq!(result["env"]["applied"], false);
+    let changes = &result["env"]["files"][0]["changes"];
+    assert_eq!(changes[0]["key"], "DB_CONNECTION");
+    assert_eq!(changes[0]["old"], "sqlite");
+    assert_eq!(changes[0]["new"], "postgres");
+    assert_eq!(changes[1]["key"], "DATABASE_URL");
+    assert_eq!(changes[1]["old"], serde_json::Value::Null);
+    assert_eq!(result["next_command"], "laravel docker up -d");
+    assert!(!root.path().join("compose.yaml").exists());
+    assert_eq!(fs::read_to_string(root.path().join(".env")).unwrap(), DOCKER_ENV);
+}
+
+#[test]
+fn docker_refuses_conflicts_unknown_and_ambiguous_services_as_json() {
+    let root = TempDir::new().unwrap();
+    for (args, error) in [
+        (&["install", "--with", "postgres,mysql"][..], "pick only one database"),
+        (
+            &["install", "--db", "postgres", "--db", "mysql"][..],
+            "can't be used multiple times",
+        ),
+        (&["install", "--s3", "x"][..], "unknown --s3 `x`"),
+        (&["install", "--with", "m"][..], "ambiguous"),
+        (&["install", "--tools", "adminer"][..], "adminer needs a database"),
+        (&["install"][..], "no terminal to pick services in"),
+        (&["add", "redis"][..], "run `laravel docker install` first"),
+    ] {
+        let (code, result) = docker_json(root.path(), args);
+        assert_eq!(code, Some(1), "{args:?}: {result}");
+        assert_eq!(result.as_object().unwrap().len(), 2, "{result}");
+        assert_eq!(result["ok"], false);
+        assert!(result["error"].as_str().unwrap().contains(error), "{args:?}: {result}");
+    }
+    assert!(!root.path().join("compose.yaml").exists());
+}
+
+#[test]
+fn docker_install_updates_env_files_only_with_yes() {
+    let root = TempDir::new().unwrap();
+    write(&root.path().join(".env"), DOCKER_ENV);
+    write(&root.path().join(".env.example"), "APP_NAME=Example\n");
+
+    // Without a terminal or `-y`, compose.yaml is written but the env files are left alone...
+    let output = successful(
+        laravel(root.path())
+            .args(["docker", "install", "--db", "postgres", "--cache", "redis"])
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("rerun with `-y`"),
+        "{output:?}"
+    );
+    assert_eq!(fs::read_to_string(root.path().join(".env")).unwrap(), DOCKER_ENV);
+    let compose = fs::read_to_string(root.path().join("compose.yaml")).unwrap();
+    assert!(
+        compose.contains("# laravel-docker-services: postgres,redis\n"),
+        "{compose}"
+    );
+    assert!(compose.contains("  postgres:\n    image: postgres:17-alpine\n"));
+
+    let (code, result) = docker_json(root.path(), &["install", "--db", "postgres", "--cache", "redis"]);
+    assert_eq!(code, Some(1));
+    assert!(result["error"].as_str().unwrap().contains("--force"), "{result}");
+
+    let (code, result) = docker_json(
+        root.path(),
+        &[
+            "install",
+            "--db",
+            "postgres",
+            "--cache",
+            "redis",
+            "--use-redis=cache",
+            "--force",
+            "-y",
+        ],
+    );
+    assert_eq!(code, Some(0), "{result}");
+    assert_eq!(result["env"]["applied"], true);
+    assert_eq!(
+        fs::read_to_string(root.path().join(".env")).unwrap(),
+        "APP_NAME=Example\nDB_CONNECTION=postgres\nREDIS_URL=redis://127.0.0.1:6379\nCACHE_STORE=redis\n\n\
+         # Added by the Laravel CLI\nDATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join(".env.example")).unwrap(),
+        "APP_NAME=Example\n\n# Added by the Laravel CLI\nDB_CONNECTION=postgres\n\
+         DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel\nREDIS_URL=redis://127.0.0.1:6379\n\
+         CACHE_STORE=redis\n"
+    );
+
+    // `--no-env` leaves them alone even with nothing else to stop it...
+    let (_, result) = docker_json(root.path(), &["install", "--search", "meili", "--force", "--no-env"]);
+    assert_eq!(result["env"], serde_json::json!({ "skipped": true }));
+}
+
+#[test]
+fn docker_add_and_status_read_the_rsail_header() {
+    let root = TempDir::new().unwrap();
+    write(
+        &root.path().join("Cargo.toml"),
+        "[package]\nname = \"example\"\n\n[dependencies]\nlaravel-rust = { version = \"0.3\", features = [\"database-postgres\"] }\n",
+    );
+    write(
+        &root.path().join("compose.yaml"),
+        "# Generated by rsail.\n# rsail-services: postgres\n\nservices:\n",
+    );
+
+    let (code, result) = docker_json(root.path(), &["status"]);
+    assert_eq!(code, Some(0), "{result}");
+    assert_eq!(result["installed"], serde_json::json!(["postgres"]));
+    assert_eq!(result["missing_cargo_features"], serde_json::json!([]));
+
+    let (code, result) = docker_json(root.path(), &["add", "meili", "--tools", "adminer", "-y"]);
+    assert_eq!(code, Some(0), "{result}");
+    assert_eq!(result["missing_cargo_features"], serde_json::json!(["search"]));
+    let compose = fs::read_to_string(root.path().join("compose.yaml")).unwrap();
+    assert!(
+        compose.contains("# laravel-docker-services: postgres,meilisearch,adminer\n"),
+        "{compose}"
+    );
+    assert!(compose.contains("ADMINER_DEFAULT_SERVER: postgres"));
+    assert!(!compose.contains("rsail-services"));
+
+    let (_, result) = docker_json(root.path(), &["list"]);
+    assert_eq!(result["categories"].as_array().unwrap().len(), 7);
+    assert_eq!(result["categories"][2]["flag"], "--s3");
+}
+
+#[test]
+fn new_sets_up_docker_services_in_rust_applications() {
+    let github = github();
+    let parent = github.path();
+    let output = new_command(&github, parent)
+        .args(["my-app", "--docker=postgres,redis"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let app = parent.join("my-app");
+    let compose = fs::read_to_string(app.join("compose.yaml")).unwrap();
+    assert!(
+        compose.contains("# laravel-docker-services: postgres,redis\n"),
+        "{compose}"
+    );
+    assert!(compose.contains("name: my-app\n"));
+    for file in [".env", ".env.example"] {
+        let env = fs::read_to_string(app.join(file)).unwrap();
+        assert!(env.contains("\nDATABASE_URL=postgres://"), "{file}: {env}");
+        assert!(env.contains("\nREDIS_URL=redis://127.0.0.1:6379\n"), "{file}: {env}");
+    }
+    assert!(String::from_utf8_lossy(&output.stderr).contains("laravel docker up -d"));
+
+    let output = new_command(&github, parent)
+        .args(["other-app", "--go", "--docker"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("only applies to Rust applications"));
+
+    let output = new_command(&github, parent)
+        .args(["other-app", "--rust", "--docker=postgres,mysql"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("pick only one database"));
+    assert!(!parent.join("other-app").exists());
+}

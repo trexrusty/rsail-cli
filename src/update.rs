@@ -11,6 +11,10 @@ use crate::{prompt, run, style};
 /// The public repository the CLI's releases are published to.
 const REPOSITORY: &str = "https://github.com/laravel/cli-releases";
 
+/// This build adds `laravel docker` on top of the official CLI, so the official installer would
+/// replace it with a build that lacks the command.
+const CUSTOM_BUILD: bool = true;
+
 /// Set while `laravel new` reruns itself after updating, so a failed update doesn't loop.
 const ATTEMPTED: &str = "LARAVEL_CLI_UPDATE_ATTEMPTED";
 
@@ -35,6 +39,14 @@ pub fn check(interactive: bool) -> Result<()> {
         "A new version of the Laravel CLI is available. You have version {current} installed, the latest version \
          is {latest}."
     ));
+    if CUSTOM_BUILD {
+        style::warn(format!(
+            "This is a custom build with `laravel docker`, so it won't update itself: the official installer \
+             would replace it. Merge release {latest} into {} and rebuild to update.",
+            env!("CARGO_MANIFEST_DIR")
+        ));
+        return Ok(());
+    }
     if !interactive || !prompt::confirm("Would you like to update now?", true)? {
         return Ok(());
     }

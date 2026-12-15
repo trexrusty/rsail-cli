@@ -12,7 +12,7 @@ use clap::Parser;
 
 use crate::agent::Agent;
 use crate::style::{self, Colors, Tone};
-use crate::{prompt, update};
+use crate::{docker, prompt, update};
 
 pub use starter::Stack;
 
@@ -34,6 +34,13 @@ pub struct Options {
     /// Use Laravel for Go without asking
     #[arg(long)]
     go: bool,
+    /// Set up Docker services in a Rust application: the suggested ones, or a comma-separated list
+    /// (--docker=postgres,redis,rustfs)
+    #[arg(long, value_name = "SERVICES", num_args = 0.., value_delimiter = ',', require_equals = true)]
+    docker: Option<Vec<String>>,
+    /// Don't offer to set up Docker services
+    #[arg(long, conflicts_with = "docker")]
+    no_docker: bool,
     #[command(flatten)]
     php_options: php::PhpOptions,
 }
@@ -99,8 +106,20 @@ pub fn run(
             if let Some(problem) = starter::invalid_name(&name) {
                 bail!(problem);
             }
+            // Check `--docker`'s services before creating anything...
+            let docker = match (&options.docker, options.no_docker) {
+                (Some(services), _) => Some(docker::Plan::Services(docker::validate(services)?)),
+                (None, false) if interactive && stack == Stack::Rust => Some(docker::Plan::Ask),
+                _ => None,
+            };
             ping_new_install(language, agent);
-            starter::create(&name, stack, interactive)?;
+            let destination = starter::create(&name, stack, interactive)?;
+            let mut steps = vec![format!("cd {name}")];
+            if let Some(plan) = docker
+                && docker::offer(&destination, plan, interactive)?
+            {
+                steps.push("laravel docker up -d".to_owned());
+            }
             if interactive {
                 star::offer(stack.github_repository())?;
             }
@@ -108,15 +127,8 @@ pub fn run(
                 Stack::Rust => "https://laravel.com/rust/docs",
                 Stack::Go => "https://laravel.com/go/docs",
             };
-            ready(
-                &[
-                    format!("cd {name}"),
-                    "laravel migrate".to_owned(),
-                    "laravel dev".to_owned(),
-                ],
-                "Check out the documentation:",
-                docs,
-            );
+            steps.extend(["laravel migrate".to_owned(), "laravel dev".to_owned()]);
+            ready(&steps, "Check out the documentation:", docs);
         }
         Language::Php => {
             if !options.php_options.force && php::installation_directory(&name)?.exists() {
@@ -162,6 +174,13 @@ fn ping_new_install(language: Language, agent: Option<Agent>) {
 /// The language from `--rust`, `--go`, `--php`, or a PHP-only option, or the one the developer picks.
 fn language(options: &Options, interactive: bool) -> Result<Language> {
     let php_option = options.php_options.first_given();
+    // `--docker` is Rust-only, so it picks Rust the way a PHP-only option picks PHP.
+    if options.docker.is_some() {
+        if options.go || options.php || php_option.is_some() {
+            bail!("the `--docker` option only applies to Rust applications");
+        }
+        return Ok(Language::Rust);
+    }
     match (options.rust, options.go, options.php, php_option) {
         (true, _, _, Some(option)) | (_, true, _, Some(option)) => {
             bail!("the `{option}` option only applies to PHP applications")
