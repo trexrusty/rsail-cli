@@ -7,6 +7,8 @@ use std::sync::{Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::update::{RSAIL_VERSION, UPSTREAM_VERSION};
+
 use super::{Colors, GUTTER, Tone, begin_block, hide_cursor, rail, sgr, show_cursor, usable};
 
 /// The name, with a row of sky above it and a blank one beside the hull.
@@ -165,7 +167,7 @@ fn fits(title: &str) -> bool {
 }
 
 fn caption(title: &str) -> String {
-    format!("{title}  rsail-cli {}", env!("CARGO_PKG_VERSION"))
+    format!("{title}  rsail {RSAIL_VERSION}, Laravel CLI {UPSTREAM_VERSION}")
 }
 
 /// A frame drawn down from the cursor, leaving it on the line below.
@@ -401,7 +403,8 @@ mod tests {
         for frame in 0..=FRAMES + 4 * SWELL_FRAMES {
             let rows = scene(frame, "New Laravel Application", Colors::Plain);
             assert_eq!(rows.len(), HEIGHT);
-            assert!(rows.iter().all(|row| row.len() <= WIDTH), "{rows:#?}");
+            // The caption may be wider.
+            assert!(rows[..HEIGHT - 1].iter().all(|row| row.len() <= WIDTH), "{rows:#?}");
             assert!(
                 rows[SURFACE..=SURFACE + 1].iter().all(|row| row.len() == WIDTH),
                 "{rows:#?}"

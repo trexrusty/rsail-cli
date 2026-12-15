@@ -35,6 +35,7 @@ const POSTBOX: Row = (
     "rsail postbox",
 );
 const HELP: Row = (Choice::Run(&["--help"]), "Show every command", "rsail --help");
+const UPDATE: Row = (Choice::Run(&["update"]), "Check for updates", "rsail update");
 const EXIT: Row = (Choice::Exit, "Exit", "");
 
 const DOCKER_MENU: [Row; 6] = [
@@ -106,7 +107,7 @@ fn rows(project: Option<&Project>) -> Vec<Row> {
             rows.push(if is_set_up { DOCKER } else { DOCKER_INSTALL });
         }
     }
-    rows.extend([NEW, POSTBOX, HELP, EXIT]);
+    rows.extend([NEW, POSTBOX, HELP, UPDATE, EXIT]);
     rows
 }
 
@@ -132,7 +133,7 @@ fn application_command(project: &Project) -> Result<Vec<OsString>> {
     )?;
 
     // These would otherwise run rsail's own command of that name.
-    let is_reserved = ["new", "dev", "docker", "postbox"].contains(&name);
+    let is_reserved = ["new", "dev", "docker", "postbox", "update"].contains(&name);
     let mut args: Vec<String> = is_reserved.then(|| "--".to_owned()).into_iter().collect();
     args.push(name.to_owned());
     args.extend(split(&arguments).unwrap_or_default());

@@ -636,7 +636,7 @@ fn cli_help_works_outside_an_application() {
     let version = successful(laravel(root.path()).arg("--version").output().unwrap());
     assert_eq!(
         String::from_utf8_lossy(&version.stdout),
-        format!("rsail-cli {}\n", env!("CARGO_PKG_VERSION"))
+        format!("rsail-cli {} (Laravel CLI 0.5.5)\n", env!("CARGO_PKG_VERSION"))
     );
     assert!(
         String::from_utf8(successful(laravel(root.path()).arg("--help").output().unwrap()).stdout)

@@ -23,7 +23,7 @@ On macOS and Linux:
 curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh | sh
 ```
 
-That asks first, then builds rsail-cli on your machine, which takes a few minutes, and installs the `rsail` command into `~/.cargo/bin`. You need [Rust](https://rustup.rs) and a C compiler. Check it with `rsail --version`, which prints `rsail-cli` and the upstream version it's based on.
+That asks first, then builds rsail-cli on your machine, which takes a few minutes, and installs the `rsail` command into `~/.cargo/bin`. You need [Rust](https://rustup.rs) and a C compiler. Check it with `rsail --version`, which prints rsail-cli's own version and the Laravel CLI version it's based on.
 
 Run the command again to update. In a script, end it with `sh -s -- --yes` to skip the question. To build your own changes, run `./install.sh` in a clone of this repository instead.
 
@@ -89,7 +89,7 @@ Both agent mode and upstream release notices work across PHP, Rust, and Go.
 
 When a coding agent runs `rsail new`, the CLI detects the agent's environment, skips all interactive prompts, writes installation progress to a log file, and prints a single line of JSON reporting whether the installation succeeded and where the application was created. If the installation fails, that JSON includes the error message, the log file path, and the tail of the log. Because agent mode asks no questions, pass `--php`, `--rust`, or `--go` alongside the application name.
 
-`rsail new` and the menu check GitHub once a day for a newer rsail and a newer Laravel CLI release, and tell you when there's one. For a newer rsail, the CLI offers to update itself, which rebuilds it on your machine, and then carries on with your command. It asks about each version once. A copy built from a clone only checks for the Laravel CLI; see [Installing](#installing).
+`rsail new` and the menu check GitHub once a day for a newer rsail and a newer Laravel CLI release, and tell you when there's one. For a newer rsail, the CLI offers to update itself, which rebuilds it on your machine, and then carries on with your command. It asks about each version once. To check again straight away, run `rsail update` or choose "Check for updates" in the menu. A copy built from a clone only checks for the Laravel CLI; see [Installing](#installing).
 
 ## Running application commands
 
@@ -120,7 +120,7 @@ rsail dev
 
 In a PHP application, `rsail dev` runs `composer run dev`. In a Rust or Go application, it runs `npm run dev`.
 
-Because the CLI reserves `new`, `dev`, `docker`, and `postbox`, along with `--help` and `--version`, prefix an application command with `--` if it shares one of those names:
+Because the CLI reserves `new`, `dev`, `docker`, `postbox`, and `update`, along with `--help` and `--version`, prefix an application command with `--` if it shares one of those names:
 
 ```shell
 rsail -- dev
@@ -191,6 +191,6 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-To keep up with the upstream CLI, add it as a remote (`git remote add upstream https://github.com/laravel/cli.git`), then `git fetch upstream` and merge its `main`. Unlike upstream, this fork removed the Laravel release pipeline, the Laravel-branded installers, the logo banner, and the install ping to laravel.com.
+To keep up with the upstream CLI, add it as a remote (`git remote add upstream https://github.com/laravel/cli.git`), then `git fetch upstream`, merge its `main`, and set `UPSTREAM_VERSION` in `src/update.rs` to its version. `version` in `Cargo.toml` is rsail-cli's own. Unlike upstream, this fork removed the Laravel release pipeline, the Laravel-branded installers, the logo banner, and the install ping to laravel.com.
 
 To learn more about the repository layout, module responsibilities, and test setup, read [AGENTS.md](AGENTS.md).

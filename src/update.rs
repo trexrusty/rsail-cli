@@ -9,6 +9,12 @@ use anyhow::{Context, Result};
 
 use crate::{prompt, run, style};
 
+/// rsail-cli's own version.
+pub const RSAIL_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The upstream Laravel CLI release this is based on. Set it when merging a newer one.
+pub const UPSTREAM_VERSION: &str = "0.5.5";
+
 /// The public repository the CLI's releases are published to.
 const REPOSITORY: &str = "https://github.com/laravel/cli-releases";
 
@@ -33,6 +39,9 @@ const RSAIL_REPOSITORY: &str = "https://github.com/trexrusty/rsail-cli";
 const UPDATE: &str = "script=$(curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh) && \
                       printf '%s\\n' \"$script\" | sh -s -- --yes";
 
+/// The cache holding the commit the developer chose not to update to.
+const DECLINED: &str = "rsail-declined-update";
+
 /// Set in the rsail that starts after an update, so one that changed nothing doesn't ask again.
 const UPDATED: &str = "RSAIL_UPDATED";
 
@@ -47,6 +56,29 @@ pub fn check(interactive: bool) -> Result<()> {
     result
 }
 
+/// Run `rsail update`: ask GitHub again, whatever was saved, and say what it answers.
+pub fn recheck(interactive: bool) -> Result<()> {
+    style::intro("Updates", false);
+    match COMMIT.filter(|commit| !commit.is_empty()) {
+        None => style::info(format!(
+            "This rsail was built from a clone, so it can't tell whether it's the latest. Install the latest with \
+             `{INSTALL}`"
+        )),
+        Some(current) => match latest_commit(current, true) {
+            None => style::warn("Couldn't reach GitHub to check for a new rsail."),
+            Some(latest) if latest == current => style::success(format!("You have the latest rsail, {RSAIL_VERSION}.")),
+            Some(latest) => offer_update(&latest, interactive && std::env::var_os(UPDATED).is_none())?,
+        },
+    }
+
+    match latest_version(true) {
+        Some(latest) if version(&latest) > version(UPSTREAM_VERSION) => say_upstream(&latest),
+        Some(latest) => style::success(format!("rsail is based on the latest Laravel CLI, {latest}.")),
+        None => style::warn("Couldn't reach GitHub to check for a new Laravel CLI."),
+    }
+    Ok(())
+}
+
 fn check_rsail(interactive: bool) -> Result<()> {
     let Some(current) = COMMIT.filter(|commit| !commit.is_empty()) else {
         return Ok(());
@@ -54,18 +86,21 @@ fn check_rsail(interactive: bool) -> Result<()> {
     if std::env::var_os(UPDATED).is_some() {
         return Ok(());
     }
-    let Some(latest) = latest_commit(current).filter(|latest| latest != current) else {
+    let Some(latest) = latest_commit(current, false).filter(|latest| latest != current) else {
         return Ok(());
     };
 
     // Ask about each version once, and after that only say it's there.
-    let declined = cache_path("rsail-declined-update");
-    let is_declined = declined
-        .as_ref()
+    let is_declined = cache_path(DECLINED)
         .and_then(|path| std::fs::read_to_string(path).ok())
         .is_some_and(|commit| commit.trim() == latest);
+    offer_update(&latest, interactive && !is_declined)
+}
+
+/// Say there's a new rsail-cli and, if `ask`, offer to update to it.
+fn offer_update(latest: &str, ask: bool) -> Result<()> {
     // The install script needs a Unix shell.
-    if !interactive || is_declined || !cfg!(unix) {
+    if !ask || !cfg!(unix) {
         style::warn(format!("A new version of rsail is out. Update with `{INSTALL}`"));
         return Ok(());
     }
@@ -73,8 +108,8 @@ fn check_rsail(interactive: bool) -> Result<()> {
         "A new version of rsail is out. Updating rebuilds rsail on your computer, which can take a few minutes.",
     );
     if !prompt::confirm("Would you like to update rsail now?", true)? {
-        if let Some(path) = declined {
-            save(&path, &latest);
+        if let Some(path) = cache_path(DECLINED) {
+            save(&path, latest);
         }
         style::info(format!("You can update later with `{INSTALL}`"));
         return Ok(());
@@ -101,10 +136,12 @@ fn update_rsail() -> Result<()> {
     run::replace_with(command, "rsail was updated, but couldn't start again").map(drop)
 }
 
-/// The newest commit on `main`, checked at most once a day. `None` when GitHub can't be reached.
-fn latest_commit(current: &str) -> Option<String> {
+/// The newest commit on `main`, checked at most once a day unless `again`. `None` when GitHub can't
+/// be reached.
+fn latest_commit(current: &str, again: bool) -> Option<String> {
     let cache = cache_path("rsail-latest-commit")?;
-    if is_fresh(&cache)
+    if !again
+        && is_fresh(&cache)
         && let Some(latest) = std::fs::read_to_string(&cache)
             .ok()
             .and_then(|contents| cached_commit(&contents, current))
@@ -142,8 +179,8 @@ fn main_commit(refs: &str) -> Option<String> {
 
 /// Say when the upstream CLI has a newer release than the one this is based on.
 fn check_upstream(interactive: bool) -> Result<()> {
-    let current = env!("CARGO_PKG_VERSION");
-    let Some(latest) = latest_version() else {
+    let current = UPSTREAM_VERSION;
+    let Some(latest) = latest_version(false) else {
         return Ok(());
     };
     if version(&latest) <= version(current) {
@@ -158,9 +195,7 @@ fn check_upstream(interactive: bool) -> Result<()> {
         return Ok(());
     }
     if CUSTOM_BUILD {
-        style::info(format!(
-            "Laravel CLI {latest} is out. This rsail is based on {current}, and a later rsail will include it."
-        ));
+        say_upstream(&latest);
         return Ok(());
     }
     style::warn(format!("Version {latest} is available; this is {current}."));
@@ -178,6 +213,12 @@ fn check_upstream(interactive: bool) -> Result<()> {
     command.args(std::env::args_os().skip(1)).env(ATTEMPTED, "1");
     style::hand_over(&mut command);
     run::replace(command).map(drop)
+}
+
+fn say_upstream(latest: &str) {
+    style::info(format!(
+        "Laravel CLI {latest} is out. This rsail is based on {UPSTREAM_VERSION}, and a later rsail will include it."
+    ));
 }
 
 /// Run the one-line installer, which replaces this binary.
@@ -219,12 +260,12 @@ fn install() -> Result<()> {
 
 /// The latest release's version, checked at most once a day. `None` when GitHub can't be reached
 /// and no earlier answer is cached.
-fn latest_version() -> Option<String> {
+fn latest_version(again: bool) -> Option<String> {
     let cache = cache_path("latest-version")?;
     let cached = std::fs::read_to_string(&cache)
         .ok()
         .map(|version| version.trim().to_owned());
-    if is_fresh(&cache) {
+    if !again && is_fresh(&cache) {
         return cached;
     }
 

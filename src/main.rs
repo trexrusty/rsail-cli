@@ -18,11 +18,12 @@ use anyhow::Result;
 use project::Project;
 use style::{Colors, Tone};
 
-const COMMANDS: [(&str, &str); 5] = [
+const COMMANDS: [(&str, &str); 6] = [
     ("new <NAME>", "Create a Laravel application"),
     ("dev", "Start the application's development processes"),
     ("docker <COMMAND>", "Set up and run the application's Docker services"),
     ("postbox", "Catch email sent through Resend in a local inbox"),
+    ("update", "Check for a new rsail, and offer to install it"),
     ("<COMMAND>", "Run an application console command"),
 ];
 
@@ -89,7 +90,7 @@ fn help() -> String {
          {}\n{examples}\n\n\
          Run `rsail` on its own to choose from a menu.\n\
          Run application commands from the project directory or any of its subdirectories.\n\
-         Use `--` to run an application command whose name this CLI reserves, such as `dev`, `docker`, `postbox`, or `--help`.",
+         Use `--` to run an application command whose name this CLI reserves, such as `dev`, `docker`, `postbox`, `update`, or `--help`.",
         bold("Usage:"),
         Tone::Accent.paint("rsail", colors),
         syntax("<COMMAND> [ARGS]..."),
@@ -200,7 +201,7 @@ fn run() -> Result<ExitCode> {
     };
     // Commands that ask questions carry on below the menu, and the rest start on their own.
     let first: Vec<&str> = args.iter().filter_map(|arg| arg.to_str()).take(2).collect();
-    if !matches!(first[..], ["new"] | ["docker", "install" | "add"]) {
+    if !matches!(first[..], ["new"] | ["update"] | ["docker", "install" | "add"]) {
         style::close();
     }
     dispatch(args)
@@ -218,7 +219,11 @@ fn dispatch(mut args: Vec<OsString>) -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Some("--version" | "-V") => {
-            println!("rsail-cli {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "rsail-cli {} (Laravel CLI {})",
+                update::RSAIL_VERSION,
+                update::UPSTREAM_VERSION
+            );
             return Ok(ExitCode::SUCCESS);
         }
         Some("new") => {
@@ -243,6 +248,20 @@ fn dispatch(mut args: Vec<OsString>) -> Result<ExitCode> {
             return match new::run(options, interactive, None, &mut directory) {
                 Ok(()) => Ok(ExitCode::SUCCESS),
                 // The cancelled prompt already says so.
+                Err(error) if error.is::<prompt::Cancelled>() => Ok(ExitCode::FAILURE),
+                Err(error) => Err(error),
+            };
+        }
+        Some("update") => {
+            if args.len() > 1 {
+                anyhow::bail!(
+                    "the `update` command takes no arguments; run application commands with `rsail -- update`"
+                );
+            }
+            let interactive =
+                agent::detect().is_none() && std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+            return match update::recheck(interactive) {
+                Ok(()) => Ok(ExitCode::SUCCESS),
                 Err(error) if error.is::<prompt::Cancelled>() => Ok(ExitCode::FAILURE),
                 Err(error) => Err(error),
             };

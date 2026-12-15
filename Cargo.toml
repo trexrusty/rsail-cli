@@ -1,6 +1,6 @@
 [package]
 name = "rsail-cli"
-version = "0.5.5"
+version = "0.0.1"
 edition = "2024"
 rust-version = "1.99"
 description = "Unofficial fork of the Laravel CLI with Sail-style Docker services for Laravel for Rust apps"
