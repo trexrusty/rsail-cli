@@ -1151,7 +1151,7 @@ fn docker_sets_up_postbox_as_a_program_or_a_container() {
         compose.contains("# laravel-docker-services: redis,postbox-program\n"),
         "{compose}"
     );
-    assert!(!compose.contains("image: postbox"), "{compose}");
+    assert!(!compose.contains("trexrusty/postbox"), "{compose}");
 
     let result = install(&["--mail", "postbox-program", "--force"]);
     assert_eq!(result["compose_written"], true);
@@ -1172,7 +1172,7 @@ fn docker_sets_up_postbox_as_a_program_or_a_container() {
     assert_eq!(result["start_commands"], serde_json::json!(["rsail docker up -d"]));
     let compose = fs::read_to_string(path("compose.yaml")).unwrap();
     assert!(compose.contains("# laravel-docker-services: postbox\n"), "{compose}");
-    assert!(compose.contains("image: postbox:"), "{compose}");
+    assert!(compose.contains("image: ghcr.io/trexrusty/postbox:"), "{compose}");
     assert!(compose.contains("\nvolumes:\n  postbox-data:\n"), "{compose}");
 }
 

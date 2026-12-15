@@ -158,7 +158,7 @@ rsail docker add postbox                    # in a container, started by `rsail 
 rsail docker add postbox-program            # as a program, started by `rsail postbox`
 ```
 
-Either way, the inbox is at http://localhost:8026. Docker builds Postbox the first time it starts, which takes a few minutes. The program is installed separately, and rsail gives you the command when it's missing:
+Either way, the inbox is at http://localhost:8026. The program is installed separately, and rsail gives you the command when it's missing:
 
 ```shell
 curl -fsSL https://raw.githubusercontent.com/trexrusty/postbox/main/install.sh | sh -s -- --program

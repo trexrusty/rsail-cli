@@ -396,8 +396,7 @@ pub const ALL: &[Service] = &[
         category: Category::Mail,
         url: Some("http://localhost:8026"),
         compose: r#"  postbox:
-    build: https://github.com/trexrusty/postbox.git#v0.1.0
-    image: postbox:0.1.0
+    image: ghcr.io/trexrusty/postbox:0.1.1
     ports:
       - "127.0.0.1:${FORWARD_POSTBOX_PORT:-8026}:8026"
     volumes:
@@ -407,7 +406,7 @@ pub const ALL: &[Service] = &[
         volume: Some("postbox-data"),
         env: POSTBOX_ENV,
         feature: None,
-        note: Some("Docker builds Postbox the first time it starts, which takes a few minutes."),
+        note: None,
     },
     Service {
         id: POSTBOX_PROGRAM,
