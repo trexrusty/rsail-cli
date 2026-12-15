@@ -9,31 +9,35 @@ The upstream code is MIT licensed by Laravel Holdings Inc., and so is this fork;
 
 ## Installing
 
-rsail-cli is built from source. You need [Rust](https://rustup.rs). On macOS and Linux:
+On macOS and Linux:
 
 ```shell
-git clone https://github.com/trexrusty/rsail-cli.git
-cd rsail-cli
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh | sh
 ```
 
-That installs the `rsail` command into `~/.cargo/bin`. Check it with `rsail --version`, which prints `rsail-cli` and the upstream version it's based on.
+That asks first, then builds rsail-cli on your machine, which takes a few minutes, and installs the `rsail` command into `~/.cargo/bin`. You need [Rust](https://rustup.rs) and a C compiler. Check it with `rsail --version`, which prints `rsail-cli` and the upstream version it's based on.
+
+Run the command again to update. In a script, end it with `sh -s -- --yes` to skip the question. To build your own changes, run `./install.sh` in a clone of this repository instead.
 
 ### Using it as `laravel`
 
 If you'd rather keep typing `laravel`, install it in place of the Laravel CLI:
 
 ```shell
-./install.sh --as-laravel
+curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh | sh -s -- --as-laravel
 ```
 
 This moves the official binary in `~/.laravel/bin` to `laravel.official` and points `laravel` at `rsail`, so `laravel new`, `laravel docker up -d`, and your application commands all run rsail-cli. Messages and help still say `rsail`, which works too. To go back to the official CLI:
 
 ```shell
-./install.sh --restore-laravel
+curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh | sh -s -- --restore-laravel
 ```
 
-rsail-cli never updates itself. When the upstream CLI publishes a release, `rsail new` tells you, and you pick up the changes by merging upstream and running `./install.sh` again. Running Laravel's own installer (`curl -fsSL https://laravel.com/install.sh | sh`) replaces `laravel` with the official CLI again.
+rsail-cli never updates itself. When the upstream CLI publishes a release, `rsail new` tells you, and once it's merged into this repository, running the install command again picks it up. Running Laravel's own installer (`curl -fsSL https://laravel.com/install.sh | sh`) replaces `laravel` with the official CLI again.
+
+## The menu
+
+Run `rsail` on its own to choose what to do from a menu. Inside an application it starts the development server, finds and runs the application's commands, and manages its Docker services; anywhere, it creates applications and starts Postbox. It shows the command behind each choice, so you can type it next time. Without a terminal, `rsail` prints its help.
 
 ## Creating an application
 

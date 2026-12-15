@@ -59,6 +59,36 @@ pub fn succeed(command: &mut Command, failure: &str) -> Result<()> {
     Ok(())
 }
 
+/// What the application's `list` command prints, building the application first if it needs it.
+pub fn list(project: &Project) -> Result<String> {
+    let built = match project {
+        Project::Rust(root) => build_rust(root, true),
+        Project::Go(root) => build_go(root, true),
+        Project::Php(_) => Ok(PathBuf::from(program("php"))),
+    };
+    let executable = built.map_err(|error| match error.downcast::<Failed>() {
+        Ok(failed) => anyhow::anyhow!("{failed}\n{}", failed.diagnostics.trim_end()),
+        Err(error) => error,
+    })?;
+    let mut command = Command::new(executable);
+    if matches!(project, Project::Php(_)) {
+        command.arg("artisan");
+    }
+    let output = command
+        .arg("list")
+        .current_dir(project.root())
+        .stdin(Stdio::null())
+        .output()
+        .context("couldn't list the application's commands")?;
+    if !output.status.success() {
+        bail!(
+            "couldn't list the application's commands\n{}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 /// Run an application command: Artisan for PHP, or the application's binary for Rust and Go, built
 /// first without Cargo's or Go's output.
 pub fn command(project: &Project, args: Vec<OsString>) -> Result<ExitCode> {

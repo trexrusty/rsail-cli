@@ -15,6 +15,9 @@ const REPOSITORY: &str = "https://github.com/laravel/cli-releases";
 /// rsail-cli is a fork, and the official installer would replace it with the upstream CLI.
 const CUSTOM_BUILD: bool = true;
 
+/// Installs rsail-cli, or updates it.
+const INSTALL: &str = "curl -fsSL https://raw.githubusercontent.com/trexrusty/rsail-cli/main/install.sh | sh";
+
 /// Set while `rsail new` reruns itself after updating, so a failed update doesn't loop.
 const ATTEMPTED: &str = "LARAVEL_CLI_UPDATE_ATTEMPTED";
 
@@ -41,8 +44,7 @@ pub fn check(interactive: bool) -> Result<()> {
     ));
     if CUSTOM_BUILD {
         style::warn(format!(
-            "rsail-cli doesn't update itself, since the official installer would replace it. Merge upstream \
-             release {latest} into rsail-cli and rebuild to pick up its changes."
+            "The official installer would replace rsail-cli. Once {latest} is merged into it, update with `{INSTALL}`"
         ));
         return Ok(());
     }

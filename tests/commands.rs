@@ -623,6 +623,14 @@ fn forwards_non_unicode_arguments_without_loss() {
 }
 
 #[test]
+fn rsail_alone_prints_help_without_a_terminal() {
+    let root = TempDir::new().unwrap();
+    let help = successful(laravel(root.path()).arg("--help").output().unwrap());
+    let alone = successful(laravel(root.path()).output().unwrap());
+    assert_eq!(alone.stdout, help.stdout);
+}
+
+#[test]
 fn cli_help_works_outside_an_application() {
     let root = TempDir::new().unwrap();
     let version = successful(laravel(root.path()).arg("--version").output().unwrap());

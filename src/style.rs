@@ -161,10 +161,10 @@ fn open() {
     eprintln!("\n{}", Tone::Rail.paint("╭", Colors::stderr()));
 }
 
-/// Settle the banner, open the timeline if needed, and return the rail line that separates a block
-/// from the one before.
-fn begin_block() -> String {
-    banner::settle();
+/// Make way for a block of `lines`, open the timeline if needed, and return the rail line that
+/// separates the block from the one before.
+fn begin_block(lines: usize) -> String {
+    banner::make_way(lines + 1);
     separator()
 }
 
@@ -182,7 +182,8 @@ fn separator() -> String {
 pub fn close() {
     banner::settle();
     show_cursor();
-    if OPENED.load(Ordering::Relaxed) {
+    WROTE_BLOCK.store(false, Ordering::Relaxed);
+    if OPENED.swap(false, Ordering::Relaxed) {
         eprintln!("{}\n", Tone::Rail.paint("╰", Colors::stderr()));
     }
 }
@@ -193,8 +194,10 @@ fn rail() -> String {
 
 /// Write a block to the timeline, below the rail line that separates it from the one before.
 fn block(lines: &[String]) {
-    let separator = begin_block();
-    eprintln!("{separator}{}", lines.join("\n"));
+    let text = lines.join("\n");
+    let columns = usable() + 1;
+    let separator = begin_block(text.lines().map(|line| text_width(line).div_ceil(columns).max(1)).sum());
+    eprintln!("{separator}{text}");
 }
 
 /// `content` hung off the rail: `symbol` in the first row, the rail beside the rest.
@@ -320,13 +323,15 @@ fn longest_token(text: &str) -> usize {
     text.lines().flat_map(tokens).map(text_width).max().unwrap_or_default()
 }
 
-/// The block that opens a command: the animated banner, or without interaction or in a terminal
+/// Clear the screen and draw the block that opens a command: the animated banner, or without interaction or in a terminal
 /// too small for it, `title` in a cyan block joined to the rail by `▐`.
 pub fn intro(title: &str, interactive: bool) {
-    if !styled() || continued() {
+    // A command chosen from the menu carries on below it.
+    if !styled() || continued() || OPENED.load(Ordering::Relaxed) {
         return;
     }
-    if interactive && banner::play() {
+    clear_screen();
+    if interactive && banner::play(title) {
         return;
     }
     let colors = Colors::stderr();
@@ -335,6 +340,16 @@ pub fn intro(title: &str, interactive: bool) {
         Tone::Accent.paint("▐", colors),
         sgr("1;30;46", format!("  {title} "), colors)
     )]);
+}
+
+/// Start at the top of an empty screen when someone is at the terminal. What was on it is scrolled
+/// up first, so it's still there to scroll back to.
+fn clear_screen() {
+    if !std::io::stdin().is_terminal() {
+        return;
+    }
+    let rows = console::Term::stderr().size().0;
+    eprint!("{}\x1b[H\x1b[J", "\n".repeat(rows.into()));
 }
 
 /// Print an informational message on stderr.
@@ -532,7 +547,8 @@ pub fn task<T>(running: &str, done: &str, work: impl FnOnce() -> anyhow::Result<
     let colors = Colors::stderr();
     let spinner = styled().then(|| {
         let first = !OPENED.load(Ordering::Relaxed) || !WROTE_BLOCK.load(Ordering::Relaxed);
-        let separator = begin_block();
+        // The spinner, the blank row under it, and the cursor's.
+        let separator = begin_block(3);
         let spinner = cliclack::spinner().with_template(&format!(
             "{separator}{{spinner{}}}  {{msg}}{SPINNER_BUFFER}",
             if matches!(colors, Colors::Plain) { "" } else { ":.cyan" }
@@ -568,7 +584,7 @@ pub fn task<T>(running: &str, done: &str, work: impl FnOnce() -> anyhow::Result<
 /// A spinner beside `message` for work that leaves nothing behind, off the timeline. It disappears
 /// when dropped.
 pub fn transient_spinner(message: &str) -> TransientSpinner {
-    banner::settle();
+    banner::make_way(3);
     let spinner = cliclack::spinner().with_template(&format!(
         "{{spinner{}}}  {{msg}}{SPINNER_BUFFER}",
         if matches!(Colors::stderr(), Colors::Plain) {
@@ -596,14 +612,11 @@ impl Drop for TransientSpinner {
 /// Set while a prompt draws the rail line above itself, the way every other block does.
 static PROMPT_SEPARATED: AtomicBool = AtomicBool::new(false);
 
-/// Get the timeline ready for a prompt.
-pub fn before_prompt() {
+/// Get the timeline ready for a prompt with `rows` rows in its box.
+pub fn before_prompt(rows: usize) {
+    // The rail line above, the box's borders, and an error that may wrap.
+    banner::make_way(rows + 5);
     PROMPT_SEPARATED.store(!separator().is_empty(), Ordering::Relaxed);
-}
-
-/// Snap the banner, still playing behind the first prompt, to its end once that's answered.
-pub fn after_prompt() {
-    banner::settle();
 }
 
 /// Baton's prompt: the label in the top border of a box hung off the rail, the answer inside, and

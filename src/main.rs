@@ -1,5 +1,6 @@
 mod agent;
 mod docker;
+mod menu;
 mod new;
 mod postbox;
 mod project;
@@ -86,6 +87,7 @@ fn help() -> String {
          {}\n{}\n\n\
          {}\n{}\n\n\
          {}\n{examples}\n\n\
+         Run `rsail` on its own to choose from a menu.\n\
          Run application commands from the project directory or any of its subdirectories.\n\
          Use `--` to run an application command whose name this CLI reserves, such as `dev`, `docker`, `postbox`, or `--help`.",
         bold("Usage:"),
@@ -182,7 +184,30 @@ pub(crate) fn parser_message(error: &clap::Error) -> String {
 
 fn run() -> Result<ExitCode> {
     style::install_theme();
-    let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let is_terminal =
+        std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && std::io::stderr().is_terminal();
+    if !args.is_empty() || !is_terminal || agent::detect().is_some() {
+        return dispatch(args);
+    }
+
+    let args = match menu::open() {
+        Ok(Some(args)) => args,
+        Ok(None) => return Ok(ExitCode::SUCCESS),
+        // The cancelled prompt already says so.
+        Err(error) if error.is::<prompt::Cancelled>() => return Ok(ExitCode::FAILURE),
+        Err(error) => return Err(error),
+    };
+    // Commands that ask questions carry on below the menu, and the rest start on their own.
+    let first: Vec<&str> = args.iter().filter_map(|arg| arg.to_str()).take(2).collect();
+    if !matches!(first[..], ["new"] | ["docker", "install" | "add"]) {
+        style::close();
+    }
+    dispatch(args)
+}
+
+/// Run `rsail` with `args`.
+fn dispatch(mut args: Vec<OsString>) -> Result<ExitCode> {
     match args.first().and_then(|arg| arg.to_str()) {
         None if args.is_empty() => {
             println!("{}", help());
