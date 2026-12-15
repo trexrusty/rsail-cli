@@ -1090,10 +1090,7 @@ fn postbox_runs_when_installed_and_explains_how_to_install_it_otherwise() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("cargo install --locked --git https://github.com/trexrusty/postbox")
-    );
+    assert!(String::from_utf8_lossy(&output.stderr).contains("trexrusty/postbox/main/install.sh | sh -s -- --program"));
 
     #[cfg(unix)]
     {
@@ -1113,7 +1110,7 @@ fn postbox_runs_when_installed_and_explains_how_to_install_it_otherwise() {
 }
 
 #[test]
-fn docker_offers_postbox_as_a_mail_catcher_outside_docker() {
+fn docker_sets_up_postbox_as_a_program_or_a_container() {
     let root = TempDir::new().unwrap();
     let path = |file: &str| root.path().join(file);
     write(
@@ -1130,7 +1127,7 @@ fn docker_offers_postbox_as_a_mail_catcher_outside_docker() {
         serde_json::from_slice(&successful(output).stdout).unwrap()
     };
 
-    let result = install(&["--mail", "postbox"]);
+    let result = install(&["--mail", "postbox-program"]);
     let notes = result["notes"].to_string();
     assert!(notes.contains("Postbox isn't installed"), "{result}");
     assert!(notes.contains("src/config/mail.rs"), "{result}");
@@ -1143,7 +1140,7 @@ fn docker_offers_postbox_as_a_mail_catcher_outside_docker() {
     );
 
     write(&path("src/config/mail.rs"), "env.get(\"RESEND_BASE_URL\")");
-    let result = install(&["--with", "redis,postbox"]);
+    let result = install(&["--with", "redis,postbox-program"]);
     assert!(!result["notes"].to_string().contains("src/config/mail.rs"), "{result}");
     assert_eq!(
         result["start_commands"],
@@ -1151,18 +1148,32 @@ fn docker_offers_postbox_as_a_mail_catcher_outside_docker() {
     );
     let compose = fs::read_to_string(path("compose.yaml")).unwrap();
     assert!(
-        compose.contains("# laravel-docker-services: redis,postbox\n"),
+        compose.contains("# laravel-docker-services: redis,postbox-program\n"),
         "{compose}"
     );
-    assert!(!compose.contains("postbox:"), "{compose}");
+    assert!(!compose.contains("image: postbox"), "{compose}");
 
-    let result = install(&["--mail", "postbox", "--force"]);
+    let result = install(&["--mail", "postbox-program", "--force"]);
     assert_eq!(result["compose_written"], true);
     assert!(
         fs::read_to_string(path("compose.yaml"))
             .unwrap()
             .ends_with("services: {}\n")
     );
+
+    let result = {
+        let output = with_postbox_in(root.path(), &path("bin"))
+            .args(["docker", "add", "postbox", "--json", "-y"])
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&successful(output).stdout).unwrap()
+    };
+    assert!(!result["notes"].to_string().contains("isn't installed"), "{result}");
+    assert_eq!(result["start_commands"], serde_json::json!(["rsail docker up -d"]));
+    let compose = fs::read_to_string(path("compose.yaml")).unwrap();
+    assert!(compose.contains("# laravel-docker-services: postbox\n"), "{compose}");
+    assert!(compose.contains("image: postbox:"), "{compose}");
+    assert!(compose.contains("\nvolumes:\n  postbox-data:\n"), "{compose}");
 }
 
 #[test]

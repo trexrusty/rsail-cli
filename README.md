@@ -134,7 +134,7 @@ rsail docker up -d                       # anything else goes to `docker compose
 | Cache & queues (pick one) | `--cache` | `redis`, `valkey` |
 | S3 storage (pick one) | `--s3` / `--storage` | `rustfs`, `minio` |
 | Search (pick one) | `--search` | `meilisearch`, `typesense` |
-| Mail | `--mail` | `mailpit`, [`postbox`](#catching-resend-email) (for Resend, runs without Docker) |
+| Mail | `--mail` | `mailpit`, [`postbox`](#catching-resend-email) (for Resend), `postbox-program` (the same, without Docker) |
 | Observability | `--tracing` / `--observability` | `jaeger` |
 | Dev tools | `--tools` | `adminer` (needs a database) |
 
@@ -150,22 +150,23 @@ The second line of `compose.yaml` (`# laravel-docker-services: ...`) records wha
 
 ## Catching Resend email
 
-[Postbox](https://github.com/trexrusty/postbox) is a local inbox for email sent through [Resend](https://resend.com)'s API. Nothing is delivered. It's a separate program that runs without Docker, so install it once:
+[Postbox](https://github.com/trexrusty/postbox) is a local inbox for email sent through [Resend](https://resend.com)'s API. Nothing is delivered. Pick it as a mail catcher, and rsail asks whether to run it in a Docker container like the other services, or as a program on your computer:
 
 ```shell
-cargo install --locked --git https://github.com/trexrusty/postbox
+rsail docker install                        # asks
+rsail docker add postbox                    # in a container, started by `rsail docker up -d`
+rsail docker add postbox-program            # as a program, started by `rsail postbox`
 ```
 
-Then choose it as a mail catcher, and start it:
+Either way, the inbox is at http://localhost:8026. Docker builds Postbox the first time it starts, which takes a few minutes. The program is installed separately, and rsail gives you the command when it's missing:
 
 ```shell
-rsail docker install --mail postbox -y   # or `rsail docker add postbox`
-rsail postbox                            # http://localhost:8026
+curl -fsSL https://raw.githubusercontent.com/trexrusty/postbox/main/install.sh | sh -s -- --program
 ```
 
-Choosing it sets `RESEND_BASE_URL`, `MAIL_MAILER=resend`, and a made-up `RESEND_API_KEY`. If `.env` already has a Resend key, rsail leaves that key and `MAIL_MAILER` alone and tells you. Laravel for Rust doesn't read `RESEND_BASE_URL` itself, so you also need [a few lines in `src/config/mail.rs`](https://github.com/trexrusty/postbox#laravel-for-rust).
+Arguments after `rsail postbox` go to the program, such as `--port 9000`.
 
-If Postbox isn't installed, rsail tells you how to install it. Arguments after `rsail postbox` go to Postbox, such as `--port 9000`.
+Choosing Postbox sets `RESEND_BASE_URL`, `MAIL_MAILER=resend`, and a made-up `RESEND_API_KEY`. If `.env` already has a Resend key, rsail leaves that key and `MAIL_MAILER` alone and tells you. Laravel for Rust doesn't read `RESEND_BASE_URL` itself, so you also need [a few lines in `src/config/mail.rs`](https://github.com/trexrusty/postbox#laravel-for-rust).
 
 ## Development
 

@@ -21,7 +21,7 @@ use crate::project::Project;
 use crate::style::{self, Colors, Tone};
 use crate::{postbox, prompt, run};
 use env::{Change, EnvFile};
-use services::{ALL, Category, POSTBOX, Service};
+use services::{ALL, Category, POSTBOX, POSTBOX_PROGRAM, Service, is_postbox};
 
 const COMPOSE_FILE: &str = "compose.yaml";
 /// The `compose.yaml` line that records the installed services.
@@ -117,7 +117,7 @@ struct Picks {
     /// Search: meilisearch, typesense or none
     #[arg(long, value_name = "SERVICE")]
     search: Option<String>,
-    /// Mail catcher: mailpit, postbox (for Resend) or none
+    /// Mail catcher: mailpit, postbox (for Resend), postbox-program (the same without Docker) or none
     #[arg(long, value_name = "SERVICE")]
     mail: Option<String>,
     /// Tracing: jaeger or none
@@ -333,6 +333,10 @@ fn execute(ctx: &Ctx, command: Cmd) -> Result<ExitCode> {
                 added = pick(&detect_from_env(ctx), &current)?;
             }
             let mut all = existing;
+            // Choosing the other way to run Postbox replaces the current one...
+            if added.iter().any(|id| is_postbox(id)) {
+                all.retain(|id| !is_postbox(id));
+            }
             all.extend(added);
             write(ctx, &resolve(&all)?, &opts, true)?
         }
@@ -562,6 +566,9 @@ fn pick(checked: &[&str], installed: &[&str]) -> Result<Vec<String>> {
             .filter(|s| !installed.contains(&s.id))
             // Adminer needs a database, so it's only offered with one.
             .filter(|s| s.id != "adminer" || has_database)
+            // Postbox is one choice, and then asks how to run it.
+            .filter(|s| s.id != POSTBOX_PROGRAM)
+            .filter(|s| s.id != POSTBOX || !installed.contains(&POSTBOX_PROGRAM))
             .collect();
         let taken = category.services().any(|s| installed.contains(&s.id));
         if options.is_empty() || (category.single() && taken) {
@@ -577,29 +584,38 @@ fn pick(checked: &[&str], installed: &[&str]) -> Result<Vec<String>> {
                 picked.push(id);
             }
         } else {
-            let items: Vec<(&'static str, &str, &str)> = options
-                .iter()
-                .map(|s| {
-                    let is_missing = s.id == POSTBOX && !postbox::is_installed();
-                    (
-                        s.id,
-                        s.id,
-                        if is_missing {
-                            "Postbox inbox for Resend (not installed yet)"
-                        } else {
-                            s.description
-                        },
-                    )
-                })
-                .collect();
+            let items: Vec<(&'static str, &str, &str)> = options.iter().map(|s| (s.id, s.id, s.description)).collect();
             let defaults: Vec<&'static str> = options.iter().map(|s| s.id).filter(|id| checked.contains(id)).collect();
             picked.extend(prompt::multiselect(category.question(), &items, &defaults)?);
+            if category == Category::Mail
+                && let Some(choice) = picked.iter_mut().find(|id| **id == POSTBOX)
+            {
+                *choice = pick_postbox()?;
+            }
         }
     }
     if picked.is_empty() {
         bail!("no services selected");
     }
     Ok(picked.into_iter().map(str::to_owned).collect())
+}
+
+/// Postbox runs in a container like the other services, or as a program without Docker.
+fn pick_postbox() -> Result<&'static str> {
+    let program = if postbox::is_installed() {
+        "Start it yourself with `rsail postbox`"
+    } else {
+        "Start it yourself with `rsail postbox` (not installed yet)"
+    };
+
+    prompt::select(
+        "How would you like to run Postbox?",
+        &[
+            (POSTBOX, "Docker container", "Starts with the other services"),
+            (POSTBOX_PROGRAM, "Program on this computer", program),
+        ],
+        POSTBOX,
+    )
 }
 
 /// Reads .env and says which services it already points at.
@@ -636,6 +652,9 @@ fn resolve(ids: &[String]) -> Result<Vec<&'static Service>> {
                 clash.join(", ")
             );
         }
+    }
+    if wanted.contains(POSTBOX) && wanted.contains(POSTBOX_PROGRAM) {
+        bail!("pick either `{POSTBOX}` or `{POSTBOX_PROGRAM}`: they're the same inbox, in Docker and outside it");
     }
     if wanted.contains("adminer") && database(&chosen).is_none() {
         bail!("adminer needs a database: add `--db postgres`, `mysql` or `mariadb`");
@@ -679,9 +698,9 @@ fn start_commands(services: &[&Service]) -> Vec<&'static str> {
 }
 
 /// What's left to do before Postbox catches the application's email.
-fn postbox_notes(ctx: &Ctx) -> Vec<String> {
+fn postbox_notes(ctx: &Ctx, needs_program: bool) -> Vec<String> {
     let mut notes = Vec::new();
-    if !postbox::is_installed() {
+    if needs_program && !postbox::is_installed() {
         notes.push(format!(
             "Postbox isn't installed; install it with `{}`",
             postbox::INSTALL
@@ -769,8 +788,9 @@ fn write(ctx: &Ctx, services: &[&Service], opts: &WriteArgs, closing: bool) -> R
             .filter(|n| seen.insert(*n))
             .map(str::to_owned),
     );
-    if services.iter().any(|s| s.id == POSTBOX) {
-        notes.extend(postbox_notes(ctx));
+    if services.iter().any(|s| is_postbox(s.id)) {
+        let needs_program = services.iter().any(|s| s.id == POSTBOX_PROGRAM);
+        notes.extend(postbox_notes(ctx, needs_program));
     }
     for note in &notes {
         ctx.warn(note);
@@ -843,7 +863,7 @@ fn render(root: &Path, services: &[&Service]) -> String {
 /// Shows what would change in the env files, then asks before writing it.
 fn update_env_files(ctx: &Ctx, services: &[&Service], opts: &WriteArgs) -> Result<Value> {
     let mut pairs: Vec<(&'static str, &'static str)> = services.iter().flat_map(|s| s.env.iter().copied()).collect();
-    if real_resend_key(ctx) && services.iter().any(|s| s.id == POSTBOX) {
+    if real_resend_key(ctx) && services.iter().any(|s| is_postbox(s.id)) {
         pairs.retain(|(key, _)| !["RESEND_API_KEY", "MAIL_MAILER"].contains(key));
     }
     if let Some(kv) = services.iter().find(|s| s.category == Category::Cache) {

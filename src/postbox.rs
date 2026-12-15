@@ -1,5 +1,6 @@
 //! [Postbox](https://github.com/trexrusty/postbox), a local inbox for email sent through Resend.
-//! It's a separate program: rsail offers it as a mail catcher, says how to install it, and starts it.
+//! It's a separate program. `rsail docker` can run it in a container like the other services, or
+//! outside Docker, where rsail says how to install it and `rsail postbox` starts it.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -9,7 +10,8 @@ use anyhow::{Result, bail};
 
 use crate::{run, toolchain};
 
-pub const INSTALL: &str = "cargo install --locked --git https://github.com/trexrusty/postbox";
+pub const INSTALL: &str =
+    "curl -fsSL https://raw.githubusercontent.com/trexrusty/postbox/main/install.sh | sh -s -- --program";
 
 pub fn is_installed() -> bool {
     let program = format!("postbox{}", std::env::consts::EXE_SUFFIX);
@@ -20,7 +22,9 @@ pub fn is_installed() -> bool {
 /// Run `rsail postbox` with the arguments after `postbox`.
 pub fn main(args: Vec<OsString>) -> Result<ExitCode> {
     if !is_installed() {
-        bail!("Postbox isn't installed; install it with `{INSTALL}`");
+        bail!(
+            "Postbox isn't installed; install it with `{INSTALL}`, or run it in Docker with `rsail docker add postbox`"
+        );
     }
     let mut command = run::tool("postbox");
     command.args(args);

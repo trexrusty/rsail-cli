@@ -103,6 +103,18 @@ pub struct Service {
 }
 
 pub const POSTBOX: &str = "postbox";
+pub const POSTBOX_PROGRAM: &str = "postbox-program";
+
+const POSTBOX_ENV: &[(&str, &str)] = &[
+    ("RESEND_BASE_URL", "http://localhost:8026"),
+    ("MAIL_MAILER", "resend"),
+    ("RESEND_API_KEY", "re_local"),
+];
+
+/// Whether `id` is Postbox, in a container or not.
+pub fn is_postbox(id: &str) -> bool {
+    [POSTBOX, POSTBOX_PROGRAM].contains(&id)
+}
 
 pub const ALL: &[Service] = &[
     Service {
@@ -380,16 +392,31 @@ pub const ALL: &[Service] = &[
     },
     Service {
         id: POSTBOX,
-        description: "Postbox inbox for email sent through Resend (runs without Docker)",
+        description: "Postbox inbox for email sent through Resend",
+        category: Category::Mail,
+        url: Some("http://localhost:8026"),
+        compose: r#"  postbox:
+    build: https://github.com/trexrusty/postbox.git#v0.1.0
+    image: postbox:0.1.0
+    ports:
+      - "127.0.0.1:${FORWARD_POSTBOX_PORT:-8026}:8026"
+    volumes:
+      - postbox-data:/data
+    restart: unless-stopped
+"#,
+        volume: Some("postbox-data"),
+        env: POSTBOX_ENV,
+        feature: None,
+        note: Some("Docker builds Postbox the first time it starts, which takes a few minutes."),
+    },
+    Service {
+        id: POSTBOX_PROGRAM,
+        description: "Postbox as a program, without Docker",
         category: Category::Mail,
         url: Some("http://localhost:8026"),
         compose: "",
         volume: None,
-        env: &[
-            ("RESEND_BASE_URL", "http://localhost:8026"),
-            ("MAIL_MAILER", "resend"),
-            ("RESEND_API_KEY", "re_local"),
-        ],
+        env: POSTBOX_ENV,
         feature: None,
         note: None,
     },
