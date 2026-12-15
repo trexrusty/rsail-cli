@@ -1,6 +1,6 @@
 # rsail-cli
 
-**rsail-cli is an unofficial fork of the [Laravel CLI](https://github.com/laravel/cli).** It keeps everything the upstream CLI does (creating PHP, Rust, and Go applications and running their commands) and adds [`rsail docker`](#docker-services): Sail-style local services for Laravel for Rust applications.
+**rsail-cli is an unofficial fork of the [Laravel CLI](https://github.com/laravel/cli).** It keeps everything the upstream CLI does (creating PHP, Rust, and Go applications and running their commands) and adds [`rsail docker`](#docker-services): Sail-style local services for Laravel for Rust applications, and [`rsail postbox`](#catching-resend-email): a local inbox for email sent through Resend.
 
 > [!NOTE]
 > rsail-cli is not affiliated with, endorsed by, or sponsored by Laravel Holdings Inc. "Laravel" is a trademark of Laravel Holdings Inc., used here only to say what this project is forked from and which applications it works with. For the official CLI, see [laravel/cli](https://github.com/laravel/cli) and the [Laravel documentation](https://laravel.com/docs).
@@ -108,7 +108,7 @@ rsail dev
 
 In a PHP application, `rsail dev` runs `composer run dev`. In a Rust or Go application, it runs `npm run dev`.
 
-Because the CLI reserves `new`, `dev`, and `docker`, along with `--help` and `--version`, prefix an application command with `--` if it shares one of those names:
+Because the CLI reserves `new`, `dev`, `docker`, and `postbox`, along with `--help` and `--version`, prefix an application command with `--` if it shares one of those names:
 
 ```shell
 rsail -- dev
@@ -148,13 +148,28 @@ The second line of `compose.yaml` (`# laravel-docker-services: ...`) records wha
 
 `rsail new` offers the same setup after creating a Rust application. Pass `--docker` for the suggested services, `--docker=postgres,redis,rustfs` for a list, or `--no-docker` to skip the question. Without a terminal it's skipped unless you pass `--docker`, and the env files are then updated without asking.
 
+## Catching Resend email
+
+`rsail postbox` accepts email the way [Resend](https://resend.com)'s API does, and shows it in a local inbox instead of delivering it:
+
+```shell
+rsail postbox               # http://localhost:8026
+rsail postbox --port 9000
+```
+
+Run it inside an application to see the settings that point the application at it. It only prints them, and never edits your files. It needs no Docker, and works with PHP applications too. Emails are kept in `~/.local/share/postbox` until you delete them.
+
+There is no login, so anyone who can reach the address can read every email. It listens on `127.0.0.1` unless you pass `--host`.
+
+Only sending (`POST /emails` and `POST /emails/batch`) works so far. To learn more, read [postbox/README.md](postbox/README.md).
+
 ## Development
 
 If you are working on rsail-cli itself, run the test suite and Clippy before pushing changes:
 
 ```shell
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 To keep up with the upstream CLI, add it as a remote (`git remote add upstream https://github.com/laravel/cli.git`), then `git fetch upstream` and merge its `main`. Unlike upstream, this fork removed the Laravel release pipeline, the Laravel-branded installers, the logo banner, and the install ping to laravel.com.

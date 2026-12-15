@@ -1074,3 +1074,54 @@ fn new_sets_up_docker_services_in_rust_applications() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("pick only one database"));
     assert!(!parent.join("other-app").exists());
 }
+
+#[test]
+fn postbox_catches_email_and_prints_the_applications_settings() {
+    let root = TempDir::new().unwrap();
+    let env_file = "MAIL_MAILER=log\nRESEND_API_KEY=re_real\n";
+    write(&root.path().join("artisan"), "");
+    write(
+        &root.path().join("composer.json"),
+        r#"{"require":{"laravel/framework":"^12.0"}}"#,
+    );
+    write(&root.path().join(".env"), env_file);
+    write(&root.path().join("bootstrap/cache/config.php"), "");
+
+    let mut child = laravel(root.path())
+        .args(["postbox", "--port", "0"])
+        .env("POSTBOX_DB", root.path().join("inbox/postbox.sqlite"))
+        .env_remove("POSTBOX_HOST")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut shown = String::new();
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    while !shown.contains("Ctrl+C") {
+        match lines.next() {
+            Some(line) => shown.push_str(&(line.unwrap() + "\n")),
+            None => panic!("stopped early: {shown}"),
+        }
+    }
+    let url = shown
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("RESEND_BASE_URL="))
+        .unwrap();
+
+    let body = r#"{"from":"a@example.com","to":"b@example.com","subject":"Hi","text":"Hello"}"#;
+    let mut stream = std::net::TcpStream::connect(url.replace("http://localhost", "127.0.0.1")).unwrap();
+    write!(
+        stream,
+        "POST /emails HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer re_local\r\n\
+         Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut status = String::new();
+    BufReader::new(stream).read_line(&mut status).unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    assert_eq!(status, "HTTP/1.1 200 OK\r\n");
+    assert!(shown.contains("php artisan config:clear"), "{shown}");
+    assert_eq!(fs::read_to_string(root.path().join(".env")).unwrap(), env_file);
+}

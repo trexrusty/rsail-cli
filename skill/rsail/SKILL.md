@@ -45,3 +45,4 @@ Never run `rsail docker install` or `rsail docker add` without choosing services
 - Mailpit receives nothing until the app has an SMTP mail transport; Laravel for Rust has none built in.
 - mysql/mariadb: `src/config/database.rs` may only register a `postgres` connection.
 - `rsail docker up`, `down`, `logs`, `ps`, `exec` pass straight to `docker compose`.
+- For apps that send through Resend, use `rsail postbox` instead of Mailpit: a local inbox at http://localhost:8026 that needs no Docker and no SMTP transport. It runs in the foreground, so start it in the background. Inside an app it prints the settings to use; `.env` may hold a real `RESEND_API_KEY`, so ask before replacing it.

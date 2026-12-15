@@ -1,6 +1,7 @@
 mod agent;
 mod docker;
 mod new;
+mod postbox;
 mod project;
 mod prompt;
 mod run;
@@ -16,10 +17,11 @@ use anyhow::Result;
 use project::Project;
 use style::{Colors, Tone};
 
-const COMMANDS: [(&str, &str); 4] = [
+const COMMANDS: [(&str, &str); 5] = [
     ("new <NAME>", "Create a Laravel application"),
     ("dev", "Start the application's development processes"),
     ("docker <COMMAND>", "Set up and run the application's Docker services"),
+    ("postbox", "Catch email sent through Resend in a local inbox"),
     ("<COMMAND>", "Run an application console command"),
 ];
 
@@ -85,7 +87,7 @@ fn help() -> String {
          {}\n{}\n\n\
          {}\n{examples}\n\n\
          Run application commands from the project directory or any of its subdirectories.\n\
-         Use `--` to run an application command whose name this CLI reserves, such as `dev`, `docker`, or `--help`.",
+         Use `--` to run an application command whose name this CLI reserves, such as `dev`, `docker`, `postbox`, or `--help`.",
         bold("Usage:"),
         Tone::Accent.paint("rsail", colors),
         syntax("<COMMAND> [ARGS]..."),
@@ -221,6 +223,7 @@ fn run() -> Result<ExitCode> {
             };
         }
         Some("docker") => return docker::main(args.into_iter().skip(1).collect()),
+        Some("postbox") => return postbox::main(args.into_iter().skip(1).collect()),
         _ => {}
     }
 
