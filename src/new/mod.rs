@@ -1,4 +1,4 @@
-//! `laravel new`: ask which language to use, then hand off to that language's installer.
+//! `rsail new`: ask which language to use, then hand off to that language's installer.
 
 mod php;
 mod star;
@@ -16,12 +16,13 @@ use crate::{docker, prompt, update};
 
 pub use starter::Stack;
 
-/// The URL `laravel new` pings to record an application creation, matching laravel/installer.
-const NEW_INSTALL_URL: &str = "https://laravel.com/new-install";
+/// Where `rsail new` reports an application creation. Empty: this fork doesn't report to laravel.com,
+/// which counts installs of the official CLI; set `LARAVEL_CLI_NEW_INSTALL_URL` to report elsewhere.
+const NEW_INSTALL_URL: &str = "";
 
 /// Create a Laravel application.
 #[derive(Parser)]
-#[command(name = "laravel new")]
+#[command(name = "rsail new")]
 pub struct Options {
     /// The application's directory name
     name: Option<String>,
@@ -118,7 +119,7 @@ pub fn run(
             if let Some(plan) = docker
                 && docker::offer(&destination, plan, interactive)?
             {
-                steps.push("laravel docker up -d".to_owned());
+                steps.push("rsail docker up -d".to_owned());
             }
             if interactive {
                 star::offer(stack.github_repository())?;
@@ -127,7 +128,7 @@ pub fn run(
                 Stack::Rust => "https://laravel.com/rust/docs",
                 Stack::Go => "https://laravel.com/go/docs",
             };
-            steps.extend(["laravel migrate".to_owned(), "laravel dev".to_owned()]);
+            steps.extend(["rsail migrate".to_owned(), "rsail dev".to_owned()]);
             ready(&steps, "Check out the documentation:", docs);
         }
         Language::Php => {
@@ -147,7 +148,7 @@ pub fn run(
     Ok(())
 }
 
-/// Ping `laravel.com/new-install` with the chosen language and any detected coding agent,
+/// Ping `NEW_INSTALL_URL` (or `LARAVEL_CLI_NEW_INSTALL_URL`) with the chosen language and any detected coding agent,
 /// ignoring errors so offline or failing requests never interrupt installation.
 fn ping_new_install(language: Language, agent: Option<Agent>) {
     let url = std::env::var("LARAVEL_CLI_NEW_INSTALL_URL").unwrap_or_else(|_| NEW_INSTALL_URL.to_owned());
@@ -158,7 +159,7 @@ fn ping_new_install(language: Language, agent: Option<Agent>) {
     let mut command = Command::new("curl");
     command
         .args(["-s", "--max-time", "3", "-o", null])
-        .args(["-H", "User-Agent: Laravel Installer"])
+        .args(["-H", "User-Agent: rsail-cli"])
         .args(["-H", &format!("X-Language: {}", language.as_str())]);
     if let Some(name) = agent.and_then(Agent::header) {
         command.args(["-H", &format!("X-Agent: {name}")]);

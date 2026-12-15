@@ -1,16 +1,15 @@
 [package]
-name = "laravel-cli"
+name = "rsail-cli"
 version = "0.5.5"
 edition = "2024"
 rust-version = "1.99"
-description = "Create Laravel applications and run their commands"
+description = "Unofficial fork of the Laravel CLI with Sail-style Docker services for Laravel for Rust apps"
 license = "MIT"
-repository = "https://github.com/laravel/cli-releases"
-# GitHub releases distribute the CLI, so it isn't published to crates.io.
+repository = "https://github.com/trexrusty/rsail-cli"
 publish = false
 
 [[bin]]
-name = "laravel"
+name = "rsail"
 path = "src/main.rs"
 
 [dependencies]
@@ -21,7 +20,6 @@ cliclack = "0.5"
 console = "0.16"
 ctrlc = { version = "3", features = ["termination"] }
 getrandom = "0.3"
-miniz_oxide = "0.9"
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
@@ -40,11 +38,3 @@ all = "warn"
 strip = true
 lto = "thin"
 codegen-units = 1
-
-# The profile `dist` builds release binaries with.
-[profile.dist]
-inherits = "release"
-
-# dist skips packages that aren't published unless they opt in.
-[package.metadata.dist]
-dist = true

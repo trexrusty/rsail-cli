@@ -1,5 +1,5 @@
 //! Agent mode, ported from laravel/installer and laravel/agent-detector. When a coding agent runs
-//! `laravel new`, the CLI asks no questions, writes its progress to a log file, and prints one line
+//! `rsail new`, the CLI asks no questions, writes its progress to a log file, and prints one line
 //! of JSON with the result.
 
 use std::ffi::OsString;
@@ -238,7 +238,7 @@ pub struct Log {
 impl Log {
     /// Open the log and send the CLI's messages to it.
     pub fn open() -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("laravel-cli-{}.log", std::process::id()));
+        let path = std::env::temp_dir().join(format!("rsail-cli-{}.log", std::process::id()));
         crate::style::log_to(File::create(&path)?);
         Ok(Self { path })
     }

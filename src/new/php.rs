@@ -1,4 +1,4 @@
-//! `laravel new` for PHP, ported from laravel/installer's `NewCommand`: the same questions, in the
+//! `rsail new` for PHP, ported from laravel/installer's `NewCommand`: the same questions, in the
 //! same order and under the same conditions, followed by the same installation steps. The Git,
 //! GitHub, `--dev`, and pnpm, Bun, and Yarn options aren't ported.
 

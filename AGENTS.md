@@ -1,29 +1,31 @@
-# Laravel CLI
+# rsail-cli
 
-This repository builds `laravel`, a single compiled binary that creates Laravel applications and runs their console commands. It supports three languages: Laravel for PHP, Laravel for Rust, and Laravel for Go. It replaces the classic `laravel/installer` Composer package. Users install it with `curl -fsSL https://laravel.com/install.sh | sh` (or `install.ps1` on Windows). laravel.com redirects those URLs to the installers attached to the latest GitHub release, and the installers put the binary in `~/.laravel/bin`.
+This repository builds `rsail`, an unofficial fork of the Laravel CLI (laravel/cli) that adds `rsail docker`. Like upstream, it's a single compiled binary that creates Laravel applications (PHP, Rust, and Go) and runs their console commands. Users build it from source with `./install.sh`, which installs `rsail` into `~/.cargo/bin`; `./install.sh --as-laravel` also links `~/.laravel/bin/laravel` to it (keeping the official binary as `laravel.official`), and `--restore-laravel` undoes that.
 
-The crate is `laravel-cli`, the binary is `laravel`, and it's written in Rust. It isn't published to crates.io.
+The crate is `rsail-cli`, the binary is `rsail`, and it's written in Rust. It isn't published to crates.io.
+
+**Branding:** this fork must not present itself as Laravel's. Don't use "Laravel CLI" as the product name, Laravel's logo or artwork, or anything that reports to laravel.com as the official CLI. Referring to Laravel to say what this is forked from or which apps it works with is fine. Keep the upstream copyright in LICENSE.md.
 
 ## What it does
 
-- **`laravel new <name>`** asks which language to use (PHP, Rust, then Go), unless the user passes `--php`, `--rust`, or `--go`. Passing any PHP-only option, such as `--react` or `--database`, picks PHP.
+- **`rsail new <name>`** asks which language to use (PHP, Rust, then Go), unless the user passes `--php`, `--rust`, or `--go`. Passing any PHP-only option, such as `--react` or `--database`, picks PHP.
     - **PHP** ([src/new/php.rs](src/new/php.rs)) is a port of laravel/installer's `NewCommand`. It asks the same questions, in the same order and under the same conditions, and runs the same installation steps through Composer, npm, Herd, and Valet. The Git and GitHub options, `--branch`, `--dev`, and pnpm/Bun/Yarn were left out on purpose; don't add them back. Only PHP asks about a database. When you change it, check the classic installer's source rather than writing from memory.
     - **Rust and Go** ([src/new/starter.rs](src/new/starter.rs)) download the latest stable release of the starter app (`laravel/rust` or `laravel/go`) over HTTPS, without Git credentials or a GitHub token. GitHub's `releases/latest` redirect names the tag, skipping drafts and prereleases, and the CLI extracts `archive/refs/tags/<tag>.tar.gz` with `curl` and `tar`. The starter's manifest already depends on the published framework (`laravel-rust` on crates.io, `go.laravel.com` on the Go module proxy), so the CLI only renames the Rust package. It then writes `.env` with a new key, runs `npm install`, and compiles the app. When Rust or Go is missing, [src/toolchain.rs](src/toolchain.rs) offers in a terminal to install it (rustup for Rust, go.dev's checksummed archive into `~/.laravel/go` for Go), and every `cargo`, `go`, and `npm` the CLI runs also searches `~/.cargo/bin` and `~/.laravel/go/bin`, so a toolchain installed moments ago works before a new terminal. It never initializes a Git repository, for any language. A starter without a stable release fails with an error saying so.
     - Every language finishes with a boxed "Application ready" callout listing the next steps and a docs link (`https://laravel.com/{php,rust,go}/docs`). The box is a deliberate exception to the console style used everywhere else.
-- **`laravel <command>`** inside an application ([src/project.rs](src/project.rs), [src/run.rs](src/run.rs)) finds the nearest application at or above the working directory and runs the command there:
+- **`rsail <command>`** inside an application ([src/project.rs](src/project.rs), [src/run.rs](src/run.rs)) finds the nearest application at or above the working directory and runs the command there:
     - In a Rust app (lib named `app` that depends on `laravel-rust`), it runs `cargo build` with Cargo's output captured, then execs the built binary. Compiler output appears only when the build fails, and a spinner appears only when the build takes longer than a second.
     - In a Go app (`go.mod` requires `go.laravel.com`), it does the same with `go build -o app`.
     - In a PHP app (`artisan` file plus `composer.json` requiring `laravel/framework`), it execs `php artisan <command>`.
-    - `laravel dev` runs `npm run dev`, or `composer run dev` for PHP. The CLI reserves `new`, `dev`, and `docker`, and `laravel -- <command>` reaches an application command with one of those names.
-- **`laravel docker`** ([src/docker/](src/docker/mod.rs)), a port of the standalone rsail tool, writes a Sail-style `compose.yaml` for a Laravel for Rust app and fills in `.env`/`.env.example`: `install`, `add`, `list`, `status`, and anything else passed to `docker compose`. Copy service definitions in `src/docker/services.rs` as tested; don't change images or health checks from memory. It never prompts without a terminal or with `--json`, and still reads rsail's `# rsail-services:` header. `laravel new` offers it for Rust apps (`--docker[=list]`, `--no-docker`).
-- **Agent mode** ([src/agent.rs](src/agent.rs)): when laravel/agent-detector's environment variables say a coding agent is running `laravel new`, the CLI asks no questions, logs progress to a file, and prints one JSON line with the result.
-- **Install ping** ([src/new/mod.rs](src/new/mod.rs)): once `laravel new` has chosen a language and finished prompting, it sends a best-effort `GET` request to `https://laravel.com/new-install` (overridable via `LARAVEL_CLI_NEW_INSTALL_URL`) with `User-Agent: Laravel Installer`, `X-Language` (`php`, `rust`, or `go`), and `X-Agent` when a known coding agent is detected.
-- **Star prompt** ([src/new/star.rs](src/new/star.rs)): in a terminal, after the application is created and before the "Application ready" callout, `laravel new` offers to star the starter app's GitHub repository (`laravel/rust`, `laravel/go`, `laravel/laravel`, the chosen Laravel starter kit, or a community kit given as a GitHub URL) through `gh`. It skips the question when `gh` is missing or signed out, the repository is already starred, or the developer declined that repository before (recorded in `~/.laravel/declined-stars`). Every `gh` call has a five-second limit, and failures never fail the installation.
-- **Update notice** ([src/update.rs](src/update.rs)): `laravel new` checks the same `releases/latest` redirect for laravel/cli-releases (cached in `~/.laravel/latest-version`) and offers to reinstall through laravel.com/install.sh.
+    - `rsail dev` runs `npm run dev`, or `composer run dev` for PHP. The CLI reserves `new`, `dev`, and `docker`, and `rsail -- <command>` reaches an application command with one of those names.
+- **`rsail docker`** ([src/docker/](src/docker/mod.rs)), a port of the standalone rsail tool, writes a Sail-style `compose.yaml` for a Laravel for Rust app and fills in `.env`/`.env.example`: `install`, `add`, `list`, `status`, and anything else passed to `docker compose`. Copy service definitions in `src/docker/services.rs` as tested; don't change images or health checks from memory. It never prompts without a terminal or with `--json`, and still reads rsail's `# rsail-services:` header. `rsail new` offers it for Rust apps (`--docker[=list]`, `--no-docker`).
+- **Agent mode** ([src/agent.rs](src/agent.rs)): when laravel/agent-detector's environment variables say a coding agent is running `rsail new`, the CLI asks no questions, logs progress to a file, and prints one JSON line with the result.
+- **Install ping** ([src/new/mod.rs](src/new/mod.rs)): off in this fork (`NEW_INSTALL_URL` is empty), so nothing is reported to laravel.com. Setting `LARAVEL_CLI_NEW_INSTALL_URL` sends a best-effort `GET` there with `User-Agent: rsail-cli`, `X-Language`, and `X-Agent` when a known coding agent is detected.
+- **Star prompt** ([src/new/star.rs](src/new/star.rs)): in a terminal, after the application is created and before the "Application ready" callout, `rsail new` offers to star the starter app's GitHub repository (`laravel/rust`, `laravel/go`, `laravel/laravel`, the chosen Laravel starter kit, or a community kit given as a GitHub URL) through `gh`. It skips the question when `gh` is missing or signed out, the repository is already starred, or the developer declined that repository before (recorded in `~/.laravel/declined-stars`). Every `gh` call has a five-second limit, and failures never fail the installation.
+- **Upstream release notice** ([src/update.rs](src/update.rs)): `rsail new` checks the `releases/latest` redirect for laravel/cli-releases (cached in `~/.laravel/latest-version`) and only reports a newer upstream release; `CUSTOM_BUILD` stops it offering Laravel's installer, which would replace this fork.
 
 The other modules are [src/main.rs](src/main.rs) (argument dispatch, help, and clap error rewording), [src/prompt.rs](src/prompt.rs) (cliclack prompts and cancellation), and [src/style.rs](src/style.rs) (output that matches Laravel Rust's console palette, since the CLI doesn't depend on the framework).
 
-`laravel new` opens with an animated banner ([src/style/banner.rs](src/style/banner.rs)). It plays the frames in `src/style/banner.bin`, picking the drawing made for the terminal's cell shape, skips to the last frame on a keypress (Unix only), and swaps the running version into the "Laravel CLI" text. To change the artwork, run `python3 scripts/encode-banner.py <preview.sh>` on the designer's shell preview to rebuild `banner.bin`.
+Upstream opens `laravel new` with an animated Laravel logo banner. This fork removed the artwork: [src/style/banner.rs](src/style/banner.rs) is a stub, so `style::intro` always prints its plain title block.
 
 ## Output style
 
@@ -43,11 +45,6 @@ The tests in [tests/commands.rs](tests/commands.rs) run the real binary. Tests t
 
 If you run the tests or the CLI from inside a coding agent, unset the agent's environment variables first (such as `env -u AI_AGENT -u CLAUDECODE cargo test`). Otherwise the CLI switches to agent mode and the tests that expect prompts or normal output fail.
 
-## Releasing
+## Upstream
 
-Releases are built with [dist](https://opensource.axo.dev/cargo-dist/) (configured in `dist-workspace.toml`) for seven targets: macOS, Linux (gnu and musl), and Windows, on x86_64 and aarch64. To release:
-
-1. Bump `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, and commit both as `Release X.Y.Z`.
-2. Push `main`, then tag `vX.Y.Z` and push the tag.
-
-`.github/workflows/release.yml` builds the binaries and creates the GitHub release with the binaries, checksums, and shell and PowerShell installers (styled to match the CLI's spinner and status markers by [scripts/style-installers.py](scripts/style-installers.py)). Don't create the release by hand. Run `dist plan` to preview it.
+There is no release pipeline: upstream's dist config, release workflow, and Laravel-branded installers were removed. To pick up upstream changes, fetch https://github.com/laravel/cli and merge its `main`, then rerun `./install.sh`.

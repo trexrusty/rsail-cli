@@ -1,4 +1,5 @@
-//! The update notice `laravel new` shows when a newer CLI is released, ported from laravel/installer.
+//! The notice `rsail new` shows when the upstream Laravel CLI publishes a newer release, ported from
+//! laravel/installer. rsail-cli is a fork, so it only reports the release; merging it is up to you.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -11,11 +12,10 @@ use crate::{prompt, run, style};
 /// The public repository the CLI's releases are published to.
 const REPOSITORY: &str = "https://github.com/laravel/cli-releases";
 
-/// This build adds `laravel docker` on top of the official CLI, so the official installer would
-/// replace it with a build that lacks the command.
+/// rsail-cli is a fork, and the official installer would replace it with the upstream CLI.
 const CUSTOM_BUILD: bool = true;
 
-/// Set while `laravel new` reruns itself after updating, so a failed update doesn't loop.
+/// Set while `rsail new` reruns itself after updating, so a failed update doesn't loop.
 const ATTEMPTED: &str = "LARAVEL_CLI_UPDATE_ATTEMPTED";
 
 /// Warn when a newer CLI is available and, in a terminal, offer to update and rerun the command.
@@ -30,20 +30,19 @@ pub fn check(interactive: bool) -> Result<()> {
 
     if std::env::var_os(ATTEMPTED).is_some() {
         style::warn(format!(
-            "The Laravel CLI couldn't be updated to version {latest}. You may need to update manually. \
+            "rsail-cli couldn't be updated to version {latest}. You may need to update manually. \
              Continuing with the current version..."
         ));
         return Ok(());
     }
     style::warn(format!(
-        "A new version of the Laravel CLI is available. You have version {current} installed, the latest version \
-         is {latest}."
+        "The upstream Laravel CLI has a new release: rsail-cli is based on version {current}, the latest is \
+         {latest}."
     ));
     if CUSTOM_BUILD {
         style::warn(format!(
-            "This is a custom build with `laravel docker`, so it won't update itself: the official installer \
-             would replace it. Merge release {latest} into {} and rebuild to update.",
-            env!("CARGO_MANIFEST_DIR")
+            "rsail-cli doesn't update itself, since the official installer would replace it. Merge upstream \
+             release {latest} into rsail-cli and rebuild to pick up its changes."
         ));
         return Ok(());
     }
@@ -51,7 +50,7 @@ pub fn check(interactive: bool) -> Result<()> {
         return Ok(());
     }
 
-    style::task("Updating the Laravel CLI...", "CLI updated", install)?;
+    style::task("Updating rsail-cli...", "CLI updated", install)?;
     // The installer puts the new CLI in `~/.laravel/bin`, which may not be first on `PATH`...
     let installed = std::env::home_dir()
         .context("couldn't find your home directory")?
@@ -93,7 +92,7 @@ fn install() -> Result<()> {
         #[cfg(windows)]
         let _ = std::fs::rename(&moved.0, &moved.1);
         anyhow::bail!(
-            "couldn't update the Laravel CLI\n{}",
+            "couldn't update rsail-cli\n{}",
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }

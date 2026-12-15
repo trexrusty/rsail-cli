@@ -248,7 +248,7 @@ fn add_to_path(bin: &Path) -> Result<()> {
         |_| bin.display().to_string(),
         |relative| format!("$HOME/{}", relative.display()),
     );
-    let posix = format!("\n# Added by the Laravel CLI\nexport PATH=\"$PATH:{shown}\"\n");
+    let posix = format!("\n# Added by rsail-cli\nexport PATH=\"$PATH:{shown}\"\n");
     let shell = std::env::var("SHELL").unwrap_or_default();
 
     let mut profiles = vec![(home.join(".profile"), posix.clone())];

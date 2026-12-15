@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
 fn laravel(directory: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_laravel"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_rsail"));
     command.current_dir(directory);
     command
 }
@@ -148,7 +148,7 @@ fn rust_manifest(framework: &Path) -> String {
     )
 }
 
-/// `laravel new` against `github`, with a fake `npm` and a temporary home directory.
+/// `rsail new` against `github`, with a fake `npm` and a temporary home directory.
 fn new_command(github: &GitHub, parent: &Path) -> Command {
     let bin = github.path().join("bin");
     write(&bin.join("npm"), "#!/bin/sh\nexit 0\n");
@@ -209,7 +209,7 @@ fn creates_rust_applications_from_the_starter_apps_latest_release() {
         lines[3..].join("\n"),
         "Application ready\n\n\
          You can start your local development using:\n\n\
-         1. cd my-app\n2. laravel migrate\n3. laravel dev\n\n\
+         1. cd my-app\n2. rsail migrate\n3. rsail dev\n\n\
          New to Laravel? Check out the documentation:\nhttps://laravel.com/rust/docs\n\n\
          Build something amazing!"
     );
@@ -628,12 +628,12 @@ fn cli_help_works_outside_an_application() {
     let version = successful(laravel(root.path()).arg("--version").output().unwrap());
     assert_eq!(
         String::from_utf8_lossy(&version.stdout),
-        format!("Laravel CLI {}\n", env!("CARGO_PKG_VERSION"))
+        format!("rsail-cli {}\n", env!("CARGO_PKG_VERSION"))
     );
     assert!(
         String::from_utf8(successful(laravel(root.path()).arg("--help").output().unwrap()).stdout)
             .unwrap()
-            .contains("laravel route:list --json")
+            .contains("rsail route:list --json")
     );
     let output = laravel(root.path()).arg("route:list").output().unwrap();
     assert_eq!(output.status.code(), Some(1));
@@ -750,7 +750,7 @@ fn new_pings_with_language_and_agent_headers_and_ignores_ping_failures() {
     assert_eq!(requests[0].line, "GET /new-install HTTP/1.1");
     assert_eq!(
         requests[0].headers.get("user-agent").map(String::as_str),
-        Some("Laravel Installer")
+        Some("rsail-cli")
     );
     assert_eq!(requests[0].headers.get("x-language").map(String::as_str), Some("rust"));
     assert_eq!(requests[0].headers.get("x-agent"), None);
@@ -766,7 +766,7 @@ fn new_pings_with_language_and_agent_headers_and_ignores_ping_failures() {
     assert_eq!(requests.len(), 1);
     assert_eq!(
         requests[0].headers.get("user-agent").map(String::as_str),
-        Some("Laravel Installer")
+        Some("rsail-cli")
     );
     assert_eq!(requests[0].headers.get("x-language").map(String::as_str), Some("go"));
     assert_eq!(
@@ -804,7 +804,7 @@ fn new_pings_with_language_and_agent_headers_and_ignores_ping_failures() {
     assert_eq!(requests.len(), 1);
     assert_eq!(
         requests[0].headers.get("user-agent").map(String::as_str),
-        Some("Laravel Installer")
+        Some("rsail-cli")
     );
     assert_eq!(requests[0].headers.get("x-language").map(String::as_str), Some("php"));
     assert_eq!(requests[0].headers.get("x-agent").map(String::as_str), Some("Cursor"));
@@ -839,7 +839,7 @@ fn new_pings_with_language_and_agent_headers_and_ignores_ping_failures() {
     assert!(!no_language.status.success());
     assert!(ping.take().is_empty());
 
-    // A failing or unreachable ping endpoint never breaks `laravel new`.
+    // A failing or unreachable ping endpoint never breaks `rsail new`.
     let failing = PingServer::new("500 Internal Server Error");
     successful(
         new_command(&github, parent)
@@ -862,7 +862,7 @@ fn new_pings_with_language_and_agent_headers_and_ignores_ping_failures() {
     );
 }
 
-/// `laravel docker` with `args` in `directory`, expecting one JSON object on stdout.
+/// `rsail docker` with `args` in `directory`, expecting one JSON object on stdout.
 fn docker_json(directory: &Path, args: &[&str]) -> (Option<i32>, serde_json::Value) {
     let output = laravel(directory)
         .arg("docker")
@@ -913,7 +913,7 @@ fn docker_resolves_flags_prefixes_and_none_and_writes_nothing_on_a_dry_run() {
     assert_eq!(changes[0]["new"], "postgres");
     assert_eq!(changes[1]["key"], "DATABASE_URL");
     assert_eq!(changes[1]["old"], serde_json::Value::Null);
-    assert_eq!(result["next_command"], "laravel docker up -d");
+    assert_eq!(result["next_command"], "rsail docker up -d");
     assert!(!root.path().join("compose.yaml").exists());
     assert_eq!(fs::read_to_string(root.path().join(".env")).unwrap(), DOCKER_ENV);
 }
@@ -931,7 +931,7 @@ fn docker_refuses_conflicts_unknown_and_ambiguous_services_as_json() {
         (&["install", "--with", "m"][..], "ambiguous"),
         (&["install", "--tools", "adminer"][..], "adminer needs a database"),
         (&["install"][..], "no terminal to pick services in"),
-        (&["add", "redis"][..], "run `laravel docker install` first"),
+        (&["add", "redis"][..], "run `rsail docker install` first"),
     ] {
         let (code, result) = docker_json(root.path(), args);
         assert_eq!(code, Some(1), "{args:?}: {result}");
@@ -989,11 +989,11 @@ fn docker_install_updates_env_files_only_with_yes() {
     assert_eq!(
         fs::read_to_string(root.path().join(".env")).unwrap(),
         "APP_NAME=Example\nDB_CONNECTION=postgres\nREDIS_URL=redis://127.0.0.1:6379\nCACHE_STORE=redis\n\n\
-         # Added by the Laravel CLI\nDATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel\n"
+         # Added by rsail-cli\nDATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel\n"
     );
     assert_eq!(
         fs::read_to_string(root.path().join(".env.example")).unwrap(),
-        "APP_NAME=Example\n\n# Added by the Laravel CLI\nDB_CONNECTION=postgres\n\
+        "APP_NAME=Example\n\n# Added by rsail-cli\nDB_CONNECTION=postgres\n\
          DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel\nREDIS_URL=redis://127.0.0.1:6379\n\
          CACHE_STORE=redis\n"
     );
@@ -1057,7 +1057,7 @@ fn new_sets_up_docker_services_in_rust_applications() {
         assert!(env.contains("\nDATABASE_URL=postgres://"), "{file}: {env}");
         assert!(env.contains("\nREDIS_URL=redis://127.0.0.1:6379\n"), "{file}: {env}");
     }
-    assert!(String::from_utf8_lossy(&output.stderr).contains("laravel docker up -d"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("rsail docker up -d"));
 
     let output = new_command(&github, parent)
         .args(["other-app", "--go", "--docker"])

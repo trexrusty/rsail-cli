@@ -1,4 +1,4 @@
-//! The Docker services `laravel docker` can set up, by category. The compose definitions, images,
+//! The Docker services `rsail docker` can set up, by category. The compose definitions, images,
 //! and health checks were tested working; MinIO's own images no longer exist, so it uses Chainguard's.
 
 #[derive(Clone, Copy, PartialEq, Eq)]

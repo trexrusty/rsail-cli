@@ -26,13 +26,13 @@ const COMMANDS: [(&str, &str); 4] = [
 const OPTIONS: [(&str, &str); 2] = [("-h, --help", "Print help"), ("-V, --version", "Print version")];
 
 const EXAMPLES: [&str; 7] = [
-    "laravel new example-app",
-    "laravel docker install",
-    "laravel docker up -d",
-    "laravel route:list --json",
-    "laravel help route:list",
-    "laravel -- dev",
-    "laravel -- --help",
+    "rsail new example-app",
+    "rsail docker install",
+    "rsail docker up -d",
+    "rsail route:list --json",
+    "rsail help route:list",
+    "rsail -- dev",
+    "rsail -- --help",
 ];
 
 fn main() -> ExitCode {
@@ -79,7 +79,7 @@ fn help() -> String {
     let examples = EXAMPLES.map(|example| format!("  {example}")).join("\n");
 
     format!(
-        "Laravel CLI\n\n\
+        "rsail-cli: an unofficial fork of the Laravel CLI\n\n\
          {} {} {}\n\n\
          {}\n{}\n\n\
          {}\n{}\n\n\
@@ -87,7 +87,7 @@ fn help() -> String {
          Run application commands from the project directory or any of its subdirectories.\n\
          Use `--` to run an application command whose name this CLI reserves, such as `dev`, `docker`, or `--help`.",
         bold("Usage:"),
-        Tone::Accent.paint("laravel", colors),
+        Tone::Accent.paint("rsail", colors),
         syntax("<COMMAND> [ARGS]..."),
         bold("Commands:"),
         rows(&COMMANDS),
@@ -97,7 +97,7 @@ fn help() -> String {
     )
 }
 
-/// Parse a CLI command such as `laravel new`, printing help or a parser error the way application
+/// Parse a CLI command such as `rsail new`, printing help or a parser error the way application
 /// commands do.
 fn parse<T: clap::Parser>(name: &str, args: impl IntoIterator<Item = OsString>) -> Result<T, ExitCode> {
     use clap::error::ErrorKind;
@@ -191,11 +191,11 @@ fn run() -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Some("--version" | "-V") => {
-            println!("Laravel CLI {}", env!("CARGO_PKG_VERSION"));
+            println!("rsail-cli {}", env!("CARGO_PKG_VERSION"));
             return Ok(ExitCode::SUCCESS);
         }
         Some("new") => {
-            let options = match parse::<new::Options>("laravel new", args.into_iter().skip(1)) {
+            let options = match parse::<new::Options>("rsail new", args.into_iter().skip(1)) {
                 Ok(options) => options,
                 Err(code) => return Ok(code),
             };
@@ -227,7 +227,7 @@ fn run() -> Result<ExitCode> {
     let project = Project::find(&std::env::current_dir()?)?;
     if args.first().is_some_and(|arg| arg == "dev") {
         if args.len() > 1 {
-            anyhow::bail!("the `dev` command takes no arguments; run application commands with `laravel -- dev`");
+            anyhow::bail!("the `dev` command takes no arguments; run application commands with `rsail -- dev`");
         }
         return run::dev(&project);
     }

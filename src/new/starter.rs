@@ -1,4 +1,4 @@
-//! `laravel new` for Rust and Go: create an application from the starter app's latest release on GitHub.
+//! `rsail new` for Rust and Go: create an application from the starter app's latest release on GitHub.
 
 use std::fs;
 use std::path::{Path, PathBuf};

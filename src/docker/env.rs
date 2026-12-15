@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use super::services::{Category, DEFAULTS, find};
 
 /// The comment above settings appended to an env file.
-const APPENDED: &str = "# Added by the Laravel CLI";
+const APPENDED: &str = "# Added by rsail-cli";
 
 pub struct EnvFile {
     /// The file's name relative to the application, such as `.env`.

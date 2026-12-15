@@ -1,4 +1,4 @@
-//! The questions `laravel new` and `laravel docker` ask, with the framework's prompt theme. Pressing Ctrl+C or Esc
+//! The questions `rsail new` and `rsail docker` ask, with the framework's prompt theme. Pressing Ctrl+C or Esc
 //! cancels the command.
 
 use anyhow::Result;

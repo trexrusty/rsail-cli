@@ -1,6 +1,6 @@
-//! `laravel docker`: Sail-style Docker services for Laravel for Rust applications, ported from
+//! `rsail docker`: Sail-style Docker services for Laravel for Rust applications, ported from
 //! rsail. It writes `compose.yaml`, fills in `.env` and `.env.example` to match, and passes any
-//! other command to `docker compose`. `laravel new` reuses it to offer the same setup.
+//! other command to `docker compose`. `rsail new` reuses it to offer the same setup.
 
 mod env;
 mod services;
@@ -29,7 +29,7 @@ const HEADER: &str = "# laravel-docker-services:";
 /// The same line as the standalone rsail CLI writes it, still read so its files keep working.
 const LEGACY_HEADER: &str = "# rsail-services:";
 const ENV_FILES: [&str; 2] = [".env", ".env.example"];
-const NEXT_COMMAND: &str = "laravel docker up -d";
+const NEXT_COMMAND: &str = "rsail docker up -d";
 
 /// Settings that can be moved onto Redis/Valkey, with the env key each one uses.
 const REDIS_DRIVERS: [(&str, &str); 3] = [
@@ -40,16 +40,16 @@ const REDIS_DRIVERS: [(&str, &str); 3] = [
 
 const EXAMPLES: &str = "\
 Examples:
-  laravel docker install                                  Interactive picker
-  laravel docker install --db postgres --cache redis --s3 rustfs --mail mailpit -y
-  laravel docker install --db mysql --s3 mini -y          Unique prefixes work (mini = minio)
-  laravel docker install --with postgres,redis,rustfs -y  Same thing as a list
-  laravel docker install --db postgres --cache redis --use-redis=cache,queue -y
-  laravel docker install --db postgres --dry-run --json   Preview as JSON, write nothing
-  laravel docker add --search meilisearch -y              Add to an existing setup
-  laravel docker status --json                            What's installed, detected and running
-  laravel docker list --json                              Every service and the env keys it sets
-  laravel docker up -d                                    Anything else goes to `docker compose`
+  rsail docker install                                  Interactive picker
+  rsail docker install --db postgres --cache redis --s3 rustfs --mail mailpit -y
+  rsail docker install --db mysql --s3 mini -y          Unique prefixes work (mini = minio)
+  rsail docker install --with postgres,redis,rustfs -y  Same thing as a list
+  rsail docker install --db postgres --cache redis --use-redis=cache,queue -y
+  rsail docker install --db postgres --dry-run --json   Preview as JSON, write nothing
+  rsail docker add --search meilisearch -y              Add to an existing setup
+  rsail docker status --json                            What's installed, detected and running
+  rsail docker list --json                              Every service and the env keys it sets
+  rsail docker up -d                                    Anything else goes to `docker compose`
 
 For scripts and AI agents:
   --json never prompts and prints one JSON object on stdout ({\"ok\": false, \"error\": ...} on failure).
@@ -60,7 +60,7 @@ For scripts and AI agents:
 ///
 /// Any command not listed here (up, down, ps, logs, exec, ...) is passed to `docker compose`.
 #[derive(Parser)]
-#[command(name = "laravel docker", after_long_help = EXAMPLES, arg_required_else_help = true)]
+#[command(name = "rsail docker", after_long_help = EXAMPLES, arg_required_else_help = true)]
 pub struct Options {
     /// Print one machine-readable JSON object and never prompt
     #[arg(long, global = true)]
@@ -230,7 +230,7 @@ impl Ctx {
     }
 }
 
-/// Run `laravel docker` with the arguments after `docker`.
+/// Run `rsail docker` with the arguments after `docker`.
 pub fn main(args: Vec<OsString>) -> Result<ExitCode> {
     // Parser errors are JSON too when JSON was asked for.
     let json = args.iter().any(|arg| arg == "--json");
@@ -239,7 +239,7 @@ pub fn main(args: Vec<OsString>) -> Result<ExitCode> {
         use clap::error::ErrorKind;
 
         let matches = Options::command()
-            .try_get_matches_from(std::iter::once(OsString::from("laravel docker")).chain(args))
+            .try_get_matches_from(std::iter::once(OsString::from("rsail docker")).chain(args))
             .and_then(|matches| <Options as clap::FromArgMatches>::from_arg_matches(&matches));
         match matches {
             Ok(options) => options,
@@ -253,7 +253,7 @@ pub fn main(args: Vec<OsString>) -> Result<ExitCode> {
             }
         }
     } else {
-        match crate::parse::<Options>("laravel docker", args) {
+        match crate::parse::<Options>("rsail docker", args) {
             Ok(options) => options,
             Err(code) => return Ok(code),
         }
@@ -303,9 +303,7 @@ fn execute(ctx: &Ctx, command: Cmd) -> Result<ExitCode> {
             let services = resolve(&chosen)?;
             if ctx.compose().exists() && !force && !opts.dry_run {
                 if !ctx.interactive {
-                    bail!(
-                        "`{COMPOSE_FILE}` already exists; pass `--force` to overwrite it, or use `laravel docker add`"
-                    );
+                    bail!("`{COMPOSE_FILE}` already exists; pass `--force` to overwrite it, or use `rsail docker add`");
                 }
                 if !prompt::confirm(&format!("`{COMPOSE_FILE}` already exists. Overwrite it?"), false)? {
                     bail!("`{COMPOSE_FILE}` was left as it was");
@@ -319,7 +317,7 @@ fn execute(ctx: &Ctx, command: Cmd) -> Result<ExitCode> {
             opts,
         } => {
             let existing = installed(ctx)?.with_context(|| {
-                format!("no `{COMPOSE_FILE}` from `laravel docker` here; run `laravel docker install` first")
+                format!("no `{COMPOSE_FILE}` from `rsail docker` here; run `rsail docker install` first")
             })?;
             let mut added = picks.ids()?;
             for input in &named {
@@ -327,7 +325,7 @@ fn execute(ctx: &Ctx, command: Cmd) -> Result<ExitCode> {
             }
             if named.is_empty() && !picks.given() {
                 if !ctx.interactive {
-                    bail!("no terminal to pick services in; name them, e.g. `laravel docker add meilisearch`");
+                    bail!("no terminal to pick services in; name them, e.g. `rsail docker add meilisearch`");
                 }
                 style::intro("Docker Services", false);
                 let current: Vec<&str> = existing.iter().map(String::as_str).collect();
@@ -355,7 +353,7 @@ fn execute(ctx: &Ctx, command: Cmd) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// What `laravel new` should do about Docker services.
+/// What `rsail new` should do about Docker services.
 pub enum Plan {
     /// Ask whether to set them up, then open the picker.
     Ask,
@@ -363,7 +361,7 @@ pub enum Plan {
     Services(Vec<String>),
 }
 
-/// Check `laravel new --docker=...`'s services before the application is created. An empty list
+/// Check `rsail new --docker=...`'s services before the application is created. An empty list
 /// means the suggested defaults.
 pub fn validate(inputs: &[String]) -> Result<Vec<String>> {
     let mut ids = Vec::new();
@@ -376,7 +374,7 @@ pub fn validate(inputs: &[String]) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-/// Offer Docker services in an application `laravel new` just created. Returns whether it wrote them.
+/// Offer Docker services in an application `rsail new` just created. Returns whether it wrote them.
 pub fn offer(root: &Path, plan: Plan, interactive: bool) -> Result<bool> {
     let ctx = Ctx {
         root: root.to_path_buf(),
@@ -398,7 +396,7 @@ pub fn offer(root: &Path, plan: Plan, interactive: bool) -> Result<bool> {
         Plan::Services(ids) => ids,
     };
     let services = resolve(&ids)?;
-    // Choosing services in `laravel new` is consent to write them, so nothing asks about the env
+    // Choosing services in `rsail new` is consent to write them, so nothing asks about the env
     // files without a terminal...
     let opts = WriteArgs {
         yes: !interactive,
@@ -473,14 +471,14 @@ fn status(ctx: &Ctx) -> Result<Value> {
         match &installed {
             Some(ids) => println!("{} {}", label("Installed:"), ids.join(", ")),
             None if ctx.compose().exists() => println!(
-                "{} {} exists but wasn't made by `laravel docker`",
+                "{} {} exists but wasn't made by `rsail docker`",
                 label("Installed:"),
                 code(COMPOSE_FILE)
             ),
             None => println!(
                 "{} nothing yet; run {}",
                 label("Installed:"),
-                code("laravel docker install")
+                code("rsail docker install")
             ),
         }
         let found = if detected.is_empty() {
@@ -655,7 +653,7 @@ fn installed(ctx: &Ctx) -> Result<Option<Vec<String>>> {
 }
 
 /// Write compose.yaml and the env files, and describe the result. `closing` ends with how to start
-/// the services, which `laravel new` lists in its own closing message instead.
+/// the services, which `rsail new` lists in its own closing message instead.
 fn write(ctx: &Ctx, services: &[&Service], opts: &WriteArgs, closing: bool) -> Result<Value> {
     if opts.dry_run {
         ctx.info("Dry run: nothing will be written");
@@ -744,7 +742,7 @@ fn render(root: &Path, services: &[&Service]) -> String {
         .unwrap_or_else(|| "app".to_owned());
 
     let mut out = format!(
-        "# Generated by `laravel docker`. Edit freely, but `laravel docker add` regenerates the file from the list below.\n\
+        "# Generated by `rsail docker`. Edit freely, but `rsail docker add` regenerates the file from the list below.\n\
          {HEADER} {}\n\
          # Every port is bound to 127.0.0.1 so nothing is exposed to your network.\n\n\
          name: {project}\n\nservices:\n",
