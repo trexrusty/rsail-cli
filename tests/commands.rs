@@ -1075,53 +1075,108 @@ fn new_sets_up_docker_services_in_rust_applications() {
     assert!(!parent.join("other-app").exists());
 }
 
+/// A command whose `postbox` is only ever the one in `bin`.
+fn with_postbox_in(directory: &Path, bin: &Path) -> Command {
+    let mut command = laravel(directory);
+    command.env("PATH", bin).env("HOME", bin).env_remove("CARGO_HOME");
+    command
+}
+
 #[test]
-fn postbox_catches_email_and_prints_the_applications_settings() {
+fn postbox_runs_when_installed_and_explains_how_to_install_it_otherwise() {
     let root = TempDir::new().unwrap();
-    let env_file = "MAIL_MAILER=log\nRESEND_API_KEY=re_real\n";
-    write(&root.path().join("artisan"), "");
-    write(
-        &root.path().join("composer.json"),
-        r#"{"require":{"laravel/framework":"^12.0"}}"#,
+    let output = with_postbox_in(root.path(), root.path())
+        .arg("postbox")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("cargo install --locked --git https://github.com/trexrusty/postbox")
     );
-    write(&root.path().join(".env"), env_file);
-    write(&root.path().join("bootstrap/cache/config.php"), "");
 
-    let mut child = laravel(root.path())
-        .args(["postbox", "--port", "0"])
-        .env("POSTBOX_DB", root.path().join("inbox/postbox.sqlite"))
-        .env_remove("POSTBOX_HOST")
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut shown = String::new();
-    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
-    while !shown.contains("Ctrl+C") {
-        match lines.next() {
-            Some(line) => shown.push_str(&(line.unwrap() + "\n")),
-            None => panic!("stopped early: {shown}"),
-        }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let program = root.path().join("postbox");
+        write(&program, "#!/bin/sh\necho \"started $*\"\n");
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let output = successful(
+            with_postbox_in(root.path(), root.path())
+                .args(["postbox", "--port", "9000"])
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "started --port 9000\n");
     }
-    let url = shown
-        .split_whitespace()
-        .find_map(|word| word.strip_prefix("RESEND_BASE_URL="))
-        .unwrap();
+}
 
-    let body = r#"{"from":"a@example.com","to":"b@example.com","subject":"Hi","text":"Hello"}"#;
-    let mut stream = std::net::TcpStream::connect(url.replace("http://localhost", "127.0.0.1")).unwrap();
-    write!(
-        stream,
-        "POST /emails HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer re_local\r\n\
-         Connection: close\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    )
-    .unwrap();
-    let mut status = String::new();
-    BufReader::new(stream).read_line(&mut status).unwrap();
-    child.kill().unwrap();
-    child.wait().unwrap();
+#[test]
+fn docker_offers_postbox_as_a_mail_catcher_outside_docker() {
+    let root = TempDir::new().unwrap();
+    let path = |file: &str| root.path().join(file);
+    write(
+        &path("Cargo.toml"),
+        "[package]\nname = \"example\"\n\n[lib]\nname = \"app\"\n\n[dependencies]\nlaravel-rust = \"0.3\"\n",
+    );
+    write(&path(".env"), "MAIL_MAILER=log\nRESEND_API_KEY=\n");
+    let install = |args: &[&str]| -> serde_json::Value {
+        let output = with_postbox_in(root.path(), &path("bin"))
+            .args(["docker", "install", "--json", "-y"])
+            .args(args)
+            .output()
+            .unwrap();
+        serde_json::from_slice(&successful(output).stdout).unwrap()
+    };
 
-    assert_eq!(status, "HTTP/1.1 200 OK\r\n");
-    assert!(shown.contains("php artisan config:clear"), "{shown}");
-    assert_eq!(fs::read_to_string(root.path().join(".env")).unwrap(), env_file);
+    let result = install(&["--mail", "postbox"]);
+    let notes = result["notes"].to_string();
+    assert!(notes.contains("Postbox isn't installed"), "{result}");
+    assert!(notes.contains("src/config/mail.rs"), "{result}");
+    assert_eq!(result["start_commands"], serde_json::json!(["rsail postbox"]));
+    assert_eq!(result["compose_written"], false);
+    assert!(!path("compose.yaml").exists());
+    assert_eq!(
+        fs::read_to_string(path(".env")).unwrap(),
+        "MAIL_MAILER=resend\nRESEND_API_KEY=re_local\n\n# Added by rsail-cli\nRESEND_BASE_URL=http://localhost:8026\n"
+    );
+
+    write(&path("src/config/mail.rs"), "env.get(\"RESEND_BASE_URL\")");
+    let result = install(&["--with", "redis,postbox"]);
+    assert!(!result["notes"].to_string().contains("src/config/mail.rs"), "{result}");
+    assert_eq!(
+        result["start_commands"],
+        serde_json::json!(["rsail docker up -d", "rsail postbox"])
+    );
+    let compose = fs::read_to_string(path("compose.yaml")).unwrap();
+    assert!(
+        compose.contains("# laravel-docker-services: redis,postbox\n"),
+        "{compose}"
+    );
+    assert!(!compose.contains("postbox:"), "{compose}");
+
+    let result = install(&["--mail", "postbox", "--force"]);
+    assert_eq!(result["compose_written"], true);
+    assert!(
+        fs::read_to_string(path("compose.yaml"))
+            .unwrap()
+            .ends_with("services: {}\n")
+    );
+}
+
+#[test]
+fn docker_keeps_a_real_resend_key() {
+    let root = TempDir::new().unwrap();
+    write(&root.path().join(".env"), "MAIL_MAILER=log\nRESEND_API_KEY=re_real\n");
+
+    let (code, result) = docker_json(root.path(), &["install", "--mail", "postbox", "-y"]);
+
+    assert_eq!(code, Some(0), "{result}");
+    assert!(
+        result["notes"].to_string().contains("already has a Resend key"),
+        "{result}"
+    );
+    let env = fs::read_to_string(root.path().join(".env")).unwrap();
+    assert!(env.starts_with("MAIL_MAILER=log\nRESEND_API_KEY=re_real\n"), "{env}");
 }

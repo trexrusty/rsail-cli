@@ -116,10 +116,9 @@ pub fn run(
             ping_new_install(language, agent);
             let destination = starter::create(&name, stack, interactive)?;
             let mut steps = vec![format!("cd {name}")];
-            if let Some(plan) = docker
-                && docker::offer(&destination, plan, interactive)?
-            {
-                steps.push("rsail docker up -d".to_owned());
+            if let Some(plan) = docker {
+                let commands = docker::offer(&destination, plan, interactive)?;
+                steps.extend(commands.into_iter().map(str::to_owned));
             }
             if interactive {
                 star::offer(stack.github_repository())?;

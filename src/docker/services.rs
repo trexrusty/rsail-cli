@@ -68,7 +68,7 @@ impl Category {
             Category::Cache => "Which cache and queue store would you like to use?",
             Category::Storage => "Which S3-compatible storage would you like to use?",
             Category::Search => "Which search engine would you like to use?",
-            Category::Mail => "Would you like a mail catcher? (space to toggle)",
+            Category::Mail => "Which mail catchers would you like? (space to toggle)",
             Category::Observability => "Would you like a trace viewer? (space to toggle)",
             Category::Tools => "Which dev tools would you like? (space to toggle)",
         }
@@ -93,6 +93,7 @@ pub struct Service {
     pub category: Category,
     /// Web UI, shown after install.
     pub url: Option<&'static str>,
+    /// Empty for a program that runs outside Docker.
     pub compose: &'static str,
     pub volume: Option<&'static str>,
     pub env: &'static [(&'static str, &'static str)],
@@ -100,6 +101,8 @@ pub struct Service {
     pub feature: Option<&'static str>,
     pub note: Option<&'static str>,
 }
+
+pub const POSTBOX: &str = "postbox";
 
 pub const ALL: &[Service] = &[
     Service {
@@ -374,6 +377,21 @@ pub const ALL: &[Service] = &[
         note: Some(
             "Laravel for Rust has no built-in SMTP mailer; mail reaches Mailpit only once you add an SMTP transport.",
         ),
+    },
+    Service {
+        id: POSTBOX,
+        description: "Postbox inbox for email sent through Resend (runs without Docker)",
+        category: Category::Mail,
+        url: Some("http://localhost:8026"),
+        compose: "",
+        volume: None,
+        env: &[
+            ("RESEND_BASE_URL", "http://localhost:8026"),
+            ("MAIL_MAILER", "resend"),
+            ("RESEND_API_KEY", "re_local"),
+        ],
+        feature: None,
+        note: None,
     },
     Service {
         id: "meilisearch",

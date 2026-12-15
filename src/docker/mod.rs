@@ -19,9 +19,9 @@ use toml_edit::DocumentMut;
 
 use crate::project::Project;
 use crate::style::{self, Colors, Tone};
-use crate::{prompt, run};
+use crate::{postbox, prompt, run};
 use env::{Change, EnvFile};
-use services::{ALL, Category, Service};
+use services::{ALL, Category, POSTBOX, Service};
 
 const COMPOSE_FILE: &str = "compose.yaml";
 /// The `compose.yaml` line that records the installed services.
@@ -30,6 +30,7 @@ const HEADER: &str = "# laravel-docker-services:";
 const LEGACY_HEADER: &str = "# rsail-services:";
 const ENV_FILES: [&str; 2] = [".env", ".env.example"];
 const NEXT_COMMAND: &str = "rsail docker up -d";
+const POSTBOX_COMMAND: &str = "rsail postbox";
 
 /// Settings that can be moved onto Redis/Valkey, with the env key each one uses.
 const REDIS_DRIVERS: [(&str, &str); 3] = [
@@ -116,7 +117,7 @@ struct Picks {
     /// Search: meilisearch, typesense or none
     #[arg(long, value_name = "SERVICE")]
     search: Option<String>,
-    /// Mail catcher: mailpit or none
+    /// Mail catcher: mailpit, postbox (for Resend) or none
     #[arg(long, value_name = "SERVICE")]
     mail: Option<String>,
     /// Tracing: jaeger or none
@@ -374,8 +375,9 @@ pub fn validate(inputs: &[String]) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-/// Offer Docker services in an application `rsail new` just created. Returns whether it wrote them.
-pub fn offer(root: &Path, plan: Plan, interactive: bool) -> Result<bool> {
+/// Offer Docker services in an application `rsail new` just created. Returns the commands that
+/// start what was chosen.
+pub fn offer(root: &Path, plan: Plan, interactive: bool) -> Result<Vec<&'static str>> {
     let ctx = Ctx {
         root: root.to_path_buf(),
         json: false,
@@ -384,7 +386,7 @@ pub fn offer(root: &Path, plan: Plan, interactive: bool) -> Result<bool> {
     let ids = match plan {
         Plan::Ask => {
             if !interactive || !prompt::confirm("Would you like to set up Docker services?", false)? {
-                return Ok(false);
+                return Ok(Vec::new());
             }
             let detected = detect_from_env(&ctx);
             pick(&env::suggested(&detected), &[])?
@@ -403,7 +405,7 @@ pub fn offer(root: &Path, plan: Plan, interactive: bool) -> Result<bool> {
         ..WriteArgs::default()
     };
     write(&ctx, &services, &opts, false)?;
-    Ok(true)
+    Ok(start_commands(&services))
 }
 
 fn list(ctx: &Ctx) -> Value {
@@ -575,7 +577,21 @@ fn pick(checked: &[&str], installed: &[&str]) -> Result<Vec<String>> {
                 picked.push(id);
             }
         } else {
-            let items: Vec<(&'static str, &str, &str)> = options.iter().map(|s| (s.id, s.id, s.description)).collect();
+            let items: Vec<(&'static str, &str, &str)> = options
+                .iter()
+                .map(|s| {
+                    let is_missing = s.id == POSTBOX && !postbox::is_installed();
+                    (
+                        s.id,
+                        s.id,
+                        if is_missing {
+                            "Postbox inbox for Resend (not installed yet)"
+                        } else {
+                            s.description
+                        },
+                    )
+                })
+                .collect();
             let defaults: Vec<&'static str> = options.iter().map(|s| s.id).filter(|id| checked.contains(id)).collect();
             picked.extend(prompt::multiselect(category.question(), &items, &defaults)?);
         }
@@ -652,13 +668,62 @@ fn installed(ctx: &Ctx) -> Result<Option<Vec<String>>> {
         }))
 }
 
+/// The commands that start `services`.
+fn start_commands(services: &[&Service]) -> Vec<&'static str> {
+    let has = |outside_docker: bool| services.iter().any(|s| s.compose.is_empty() == outside_docker);
+
+    [(has(false), NEXT_COMMAND), (has(true), POSTBOX_COMMAND)]
+        .into_iter()
+        .filter_map(|(is_needed, command)| is_needed.then_some(command))
+        .collect()
+}
+
+/// What's left to do before Postbox catches the application's email.
+fn postbox_notes(ctx: &Ctx) -> Vec<String> {
+    let mut notes = Vec::new();
+    if !postbox::is_installed() {
+        notes.push(format!(
+            "Postbox isn't installed; install it with `{}`",
+            postbox::INSTALL
+        ));
+    }
+    if Project::find(&ctx.root).is_ok_and(|project| matches!(project, Project::Rust(_)))
+        && !postbox::is_configured(&ctx.root)
+    {
+        notes.push(
+            "Laravel for Rust doesn't read `RESEND_BASE_URL` itself, so add it to `src/config/mail.rs`: \
+             https://github.com/trexrusty/postbox#laravel-for-rust"
+                .to_owned(),
+        );
+    }
+    if real_resend_key(ctx) {
+        notes.push(
+            "`.env` already has a Resend key, so `RESEND_API_KEY` and `MAIL_MAILER` were left alone; change them to \
+             `re_local` and `resend` to send to Postbox"
+                .to_owned(),
+        );
+    }
+    notes
+}
+
+/// Whether `.env` holds a Resend key that rsail didn't write, which must not be lost, nor used by
+/// an application that isn't pointed at Postbox yet.
+fn real_resend_key(ctx: &Ctx) -> bool {
+    EnvFile::load(&ctx.root, ".env")
+        .and_then(|file| file.get("RESEND_API_KEY"))
+        .is_some_and(|key| !key.is_empty() && key != "re_local")
+}
+
 /// Write compose.yaml and the env files, and describe the result. `closing` ends with how to start
 /// the services, which `rsail new` lists in its own closing message instead.
 fn write(ctx: &Ctx, services: &[&Service], opts: &WriteArgs, closing: bool) -> Result<Value> {
+    let existed = ctx.compose().exists();
+    let commands = start_commands(services);
+    // Nothing needs the file when everything runs outside Docker, but an old one must not go stale...
+    let writes_compose = existed || commands.contains(&NEXT_COMMAND);
     if opts.dry_run {
         ctx.info("Dry run: nothing will be written");
-    } else {
-        let existed = ctx.compose().exists();
+    } else if writes_compose {
         fs::write(ctx.compose(), render(&ctx.root, services))
             .with_context(|| format!("couldn't write `{COMPOSE_FILE}`"))?;
         ctx.success(if existed {
@@ -704,22 +769,27 @@ fn write(ctx: &Ctx, services: &[&Service], opts: &WriteArgs, closing: bool) -> R
             .filter(|n| seen.insert(*n))
             .map(str::to_owned),
     );
+    if services.iter().any(|s| s.id == POSTBOX) {
+        notes.extend(postbox_notes(ctx));
+    }
     for note in &notes {
         ctx.warn(note);
     }
     if closing {
-        ctx.info(format!("Start them with `{NEXT_COMMAND}`"));
+        let commands: Vec<String> = commands.iter().map(|command| format!("`{command}`")).collect();
+        ctx.info(format!("Start with {}", commands.join(" and ")));
     }
 
     Ok(json!({
         "dry_run": opts.dry_run,
         "compose_file": COMPOSE_FILE,
-        "compose_written": !opts.dry_run,
+        "compose_written": writes_compose && !opts.dry_run,
         "services": services.iter().map(|s| json!({ "id": s.id, "category": s.category.slug(), "url": s.url })).collect::<Vec<_>>(),
         "env": env,
         "missing_cargo_features": missing,
         "notes": notes,
-        "next_command": NEXT_COMMAND,
+        "next_command": commands[0],
+        "start_commands": commands,
     }))
 }
 
@@ -745,11 +815,16 @@ fn render(root: &Path, services: &[&Service]) -> String {
         "# Generated by `rsail docker`. Edit freely, but `rsail docker add` regenerates the file from the list below.\n\
          {HEADER} {}\n\
          # Every port is bound to 127.0.0.1 so nothing is exposed to your network.\n\n\
-         name: {project}\n\nservices:\n",
-        ids.join(",")
+         name: {project}\n\nservices:{}\n",
+        ids.join(","),
+        if services.iter().all(|s| s.compose.is_empty()) {
+            " {}"
+        } else {
+            ""
+        }
     );
     let db = database(services).unwrap_or("postgres");
-    for (i, s) in services.iter().enumerate() {
+    for (i, s) in services.iter().filter(|s| !s.compose.is_empty()).enumerate() {
         if i > 0 {
             out.push('\n');
         }
@@ -768,6 +843,9 @@ fn render(root: &Path, services: &[&Service]) -> String {
 /// Shows what would change in the env files, then asks before writing it.
 fn update_env_files(ctx: &Ctx, services: &[&Service], opts: &WriteArgs) -> Result<Value> {
     let mut pairs: Vec<(&'static str, &'static str)> = services.iter().flat_map(|s| s.env.iter().copied()).collect();
+    if real_resend_key(ctx) && services.iter().any(|s| s.id == POSTBOX) {
+        pairs.retain(|(key, _)| !["RESEND_API_KEY", "MAIL_MAILER"].contains(key));
+    }
     if let Some(kv) = services.iter().find(|s| s.category == Category::Cache) {
         pairs.extend(redis_drivers(ctx, kv.id, opts.use_redis.as_deref())?);
     }

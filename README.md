@@ -134,7 +134,7 @@ rsail docker up -d                       # anything else goes to `docker compose
 | Cache & queues (pick one) | `--cache` | `redis`, `valkey` |
 | S3 storage (pick one) | `--s3` / `--storage` | `rustfs`, `minio` |
 | Search (pick one) | `--search` | `meilisearch`, `typesense` |
-| Mail | `--mail` | `mailpit` |
+| Mail | `--mail` | `mailpit`, [`postbox`](#catching-resend-email) (for Resend, runs without Docker) |
 | Observability | `--tracing` / `--observability` | `jaeger` |
 | Dev tools | `--tools` | `adminer` (needs a database) |
 
@@ -150,26 +150,30 @@ The second line of `compose.yaml` (`# laravel-docker-services: ...`) records wha
 
 ## Catching Resend email
 
-`rsail postbox` accepts email the way [Resend](https://resend.com)'s API does, and shows it in a local inbox instead of delivering it:
+[Postbox](https://github.com/trexrusty/postbox) is a local inbox for email sent through [Resend](https://resend.com)'s API. Nothing is delivered. It's a separate program that runs without Docker, so install it once:
 
 ```shell
-rsail postbox               # http://localhost:8026
-rsail postbox --port 9000
+cargo install --locked --git https://github.com/trexrusty/postbox
 ```
 
-Run it inside an application to see the settings that point the application at it. It only prints them, and never edits your files. It needs no Docker, and works with PHP applications too. Emails are kept in `~/.local/share/postbox` until you delete them.
+Then choose it as a mail catcher, and start it:
 
-There is no login, so anyone who can reach the address can read every email. It listens on `127.0.0.1` unless you pass `--host`.
+```shell
+rsail docker install --mail postbox -y   # or `rsail docker add postbox`
+rsail postbox                            # http://localhost:8026
+```
 
-Only sending (`POST /emails` and `POST /emails/batch`) works so far. To learn more, read [postbox/README.md](postbox/README.md).
+Choosing it sets `RESEND_BASE_URL`, `MAIL_MAILER=resend`, and a made-up `RESEND_API_KEY`. If `.env` already has a Resend key, rsail leaves that key and `MAIL_MAILER` alone and tells you. Laravel for Rust doesn't read `RESEND_BASE_URL` itself, so you also need [a few lines in `src/config/mail.rs`](https://github.com/trexrusty/postbox#laravel-for-rust).
+
+If Postbox isn't installed, rsail tells you how to install it. Arguments after `rsail postbox` go to Postbox, such as `--port 9000`.
 
 ## Development
 
 If you are working on rsail-cli itself, run the test suite and Clippy before pushing changes:
 
 ```shell
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+cargo test
+cargo clippy --all-targets -- -D warnings
 ```
 
 To keep up with the upstream CLI, add it as a remote (`git remote add upstream https://github.com/laravel/cli.git`), then `git fetch upstream` and merge its `main`. Unlike upstream, this fork removed the Laravel release pipeline, the Laravel-branded installers, the logo banner, and the install ping to laravel.com.

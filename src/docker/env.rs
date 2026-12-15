@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use super::services::{Category, DEFAULTS, find};
+use super::services::{Category, DEFAULTS, POSTBOX, find};
 
 /// The comment above settings appended to an env file.
 const APPENDED: &str = "# Added by rsail-cli";
@@ -122,6 +122,12 @@ impl EnvFile {
 
         if self.has("MAIL_HOST") {
             found.push("mailpit");
+        }
+        if self
+            .get("RESEND_BASE_URL")
+            .is_some_and(|u| u.contains("127.0.0.1") || u.contains("localhost"))
+        {
+            found.push(POSTBOX);
         }
         if self
             .get("OTEL_EXPORTER_OTLP_ENDPOINT")
