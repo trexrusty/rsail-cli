@@ -168,6 +168,8 @@ Arguments after `rsail postbox` go to the program, such as `--port 9000`.
 
 Choosing Postbox sets `RESEND_BASE_URL`, `MAIL_MAILER=resend`, and a made-up `RESEND_API_KEY`. If `.env` already has a Resend key, rsail leaves that key and `MAIL_MAILER` alone and tells you. Laravel for Rust doesn't read `RESEND_BASE_URL` itself, so you also need [a few lines in `src/config/mail.rs`](https://github.com/trexrusty/postbox#laravel-for-rust).
 
+Postbox also sends your app [the webhooks Resend would](https://github.com/trexrusty/postbox#webhooks). From the container, an app on your computer is at `http://host.docker.internal:8000`, and on Linux it has to listen on more than `localhost` to be reached.
+
 ## Development
 
 If you are working on rsail-cli itself, run the test suite and Clippy before pushing changes:

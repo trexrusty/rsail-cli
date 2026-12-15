@@ -397,6 +397,8 @@ pub const ALL: &[Service] = &[
         url: Some("http://localhost:8026"),
         compose: r#"  postbox:
     image: ghcr.io/trexrusty/postbox:latest
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${FORWARD_POSTBOX_PORT:-8026}:8026"
     volumes:
